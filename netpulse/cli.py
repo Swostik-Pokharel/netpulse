@@ -1,0 +1,130 @@
+"""Command line entry point: parse flags, run the checks, draw the screen.
+
+Two modes:
+  live (default)  redraws every second until ctrl-c, like `ping`
+  --once / -1     one check, print, exit 0 if online else 1 (handy in scripts)
+
+Timing: the fast checks (router, dns, internet) run in parallel threads every
+tick, so a tick takes as long as the slowest one, not the sum. The slow ones
+(network info, captive portal, public IP) run in a background thread so they
+never make the screen stutter.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import shutil
+import sys
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+from . import __version__, netinfo, probes
+from .status import State, verdict
+from .ui import Style, render, stats_line
+
+INTERNET_TARGETS = ("1.1.1.1", "8.8.8.8")  # Cloudflare and Google: if both fail, it's you
+
+# terminal control codes
+ALT_SCREEN_ON, ALT_SCREEN_OFF = "\x1b[?1049h", "\x1b[?1049l"  # a separate screen, like vim/htop use
+HIDE_CURSOR, SHOW_CURSOR = "\x1b[?25l", "\x1b[?25h"
+HOME, CLEAR_LINE_END, CLEAR_BELOW = "\x1b[H", "\x1b[K", "\x1b[J"
+
+
+def parse_args(argv: list[str] | None) -> argparse.Namespace:
+    p = argparse.ArgumentParser(
+        prog="netpulse",
+        description="A prettier `ping google.com`: is my wifi actually working?",
+    )
+    p.add_argument("-1", "--once", action="store_true", help="check once, print, and exit (exit code 1 if offline)")
+    p.add_argument("-i", "--interval", type=float, default=1.0, metavar="SEC", help="seconds between checks (default 1)")
+    p.add_argument("--no-public-ip", action="store_true", help="don't ask api.ipify.org for your public IP")
+    p.add_argument("--no-color", action="store_true", help="plain text (also respects NO_COLOR)")
+    p.add_argument("-V", "--version", action="version", version=f"netpulse {__version__}")
+    args = p.parse_args(argv)
+    args.interval = max(0.2, args.interval)
+    return args
+
+
+def best(results: list[probes.Result]) -> probes.Result:
+    """Of several tries at the same thing, keep the fastest success (or the first failure)."""
+    oks = [r for r in results if r.ok]
+    return min(oks, key=lambda r: r.ms or 0) if oks else results[0]
+
+
+def fast_checks(s: State, pool: ThreadPoolExecutor, timeout: float) -> None:
+    """Router, DNS and internet checks, all at the same time."""
+    net = s.net
+    inet = [pool.submit(probes.tcp_ping, host, 443, timeout) for host in INTERNET_TARGETS]
+    gw = pool.submit(probes.icmp_ping, net.gateway, timeout) if net.gateway else None
+    dns = pool.submit(probes.dns_query, net.dns[0], "google.com", timeout) if net.dns else None
+
+    s.record(best([f.result() for f in inet]))
+    s.gateway = gw.result() if gw else None
+    s.dns = dns.result() if dns else None
+
+
+def slow_checks(s: State, args: argparse.Namespace) -> None:
+    s.net = netinfo.gather()
+    s.web = probes.captive_check()
+    if not args.no_public_ip:
+        s.public_ip = probes.public_ip()
+
+
+def background(s: State, args: argparse.Namespace, stop: threading.Event) -> None:
+    # Re-check slow things every 5s, so switching to your hotspot shows up quickly.
+    # Assigning whole objects to s.<field> is safe across threads in Python (the GIL).
+    while not stop.wait(5):
+        slow_checks(s, args)
+
+
+def run_once(args: argparse.Namespace, paint: Style) -> int:
+    s = State(net=netinfo.gather())
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        slow = pool.submit(slow_checks, s, args)
+        fast_checks(s, pool, timeout=1.5)
+        slow.result()
+    print("\n".join(render(s, paint, shutil.get_terminal_size().columns, live=False)))
+    return 0 if verdict(s).online else 1
+
+
+def run_live(args: argparse.Namespace, paint: Style) -> int:
+    s = State(net=netinfo.gather())
+    stop = threading.Event()
+    # First slow check right away (in the background), then every 5s.
+    threading.Thread(target=slow_checks, args=(s, args), daemon=True).start()
+    threading.Thread(target=background, args=(s, args, stop), daemon=True).start()
+    pool = ThreadPoolExecutor(max_workers=4)
+    out = sys.stdout
+    out.write(ALT_SCREEN_ON + HIDE_CURSOR)
+    try:
+        while True:
+            start = time.monotonic()
+            fast_checks(s, pool, timeout=min(1.0, args.interval))
+            frame = render(s, paint, shutil.get_terminal_size().columns, live=True)
+            # Go to the top-left and overwrite instead of clearing: no flicker.
+            out.write(HOME + "\n".join(line + CLEAR_LINE_END for line in frame) + CLEAR_BELOW)
+            out.flush()
+            time.sleep(max(0.0, args.interval - (time.monotonic() - start)))
+    except KeyboardInterrupt:
+        pass
+    finally:
+        stop.set()
+        out.write(SHOW_CURSOR + ALT_SCREEN_OFF)
+        out.flush()
+        pool.shutdown(wait=False, cancel_futures=True)
+    # Like ping, leave a summary behind after quitting.
+    v = verdict(s)
+    print(f"netpulse: {v.label.lower()} · {stats_line(s)}")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    color = not args.no_color and "NO_COLOR" not in os.environ and sys.stdout.isatty()
+    paint = Style(color)
+    # Piped into a file or another program? Live redrawing makes no sense there.
+    if args.once or not sys.stdout.isatty():
+        return run_once(args, paint)
+    return run_live(args, paint)
