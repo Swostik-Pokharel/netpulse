@@ -7,7 +7,7 @@ from netpulse import netinfo, probes
 from netpulse.netinfo import NetInfo
 from netpulse.probes import LOGIN_PAGE, Result
 from netpulse.status import State, verdict
-from netpulse.ui import Style, render, sparkline, visible_len
+from netpulse.ui import Style, chips, clip, garden, render, visible_len
 
 CONNECTED = NetInfo(interface="en0", kind="Wi-Fi", local_ip="172.20.10.4",
                     gateway="172.20.10.1", dns=["172.20.10.1"])
@@ -107,19 +107,46 @@ class Verdicts(unittest.TestCase):
         self.assertEqual((s.sent, s.lost), (5, 3))  # 60% loss
 
 
-class Drawing(unittest.TestCase):
-    def test_sparkline_marks_loss(self):
-        line = sparkline([10, None, 400], Style(False), 10)
-        self.assertEqual(line[1], "×")
-        self.assertEqual(len(line), 3)
+class Streak(unittest.TestCase):
+    def test_lost_packet_resets_streak(self):
+        s = State()
+        s.record(Result(True, 20), now=100.0)
+        s.record(Result(True, 20), now=101.0)
+        self.assertEqual(s.stable_since, 100.0)  # started at the first good reply
+        s.record(Result(False), now=102.0)
+        self.assertIsNone(s.stable_since)
+        s.record(Result(True, 20), now=103.0)
+        self.assertEqual(s.stable_since, 103.0)
 
-    def test_every_line_fits(self):
-        s = state(internet=Result(True, 20), gateway=Result(True, 3), dns=Result(True, 10))
-        for _ in range(60):
+
+class Drawing(unittest.TestCase):
+    def test_garden(self):
+        plain = Style(False)
+        line = garden([10, None, 120, 900], plain, 6)
+        self.assertEqual(line, "█×▄▁..")  # fast=tall, lost=×, slow=short, then empty soil
+        self.assertEqual(len(garden([10] * 50, plain, 6)), 6)  # only the newest that fit
+
+    def test_clip_keeps_colour_codes_whole(self):
+        s = Style(True)("hello world", "38;5;114")
+        self.assertEqual(visible_len(clip(s, 5)), 5)
+        self.assertNotIn("\x1b[38;5", clip(s, 5)[-6:])
+
+    def test_chips_wrap(self):
+        self.assertEqual(chips(["aaaa", "bbbb", "cccc"], 11, " · "), ["aaaa · bbbb", "cccc"])
+        self.assertEqual(chips([None, "a", None], 10, " · "), ["a"])
+
+    def test_compact_and_fits(self):
+        s = state(internet=Result(True, 20), gateway=Result(True, 3), dns=Result(True, 10), web=Result(True, 40))
+        s.public_ip = "203.0.113.7"
+        for _ in range(150):
             s.record(Result(True, 30))
-        for width in (48, 60, 120):
-            for line in render(s, Style(True), width):
-                self.assertLessEqual(visible_len(line), min(width, 64))
+        for width in (40, 60, 120):
+            lines = render(s, Style(True), width)
+            self.assertLessEqual(len(lines), 9)
+            for line in lines:
+                self.assertLess(visible_len(line), min(width, 80))
+        self.assertLessEqual(len(render(s, Style(False), 100)), 5)  # wide terminal: 5 lines
+        self.assertLessEqual(len(render(s, Style(False), 100, live=False)), 3)
 
     def test_hotspot_label(self):
         text = "\n".join(render(state(internet=Result(True, 20)), Style(False)))

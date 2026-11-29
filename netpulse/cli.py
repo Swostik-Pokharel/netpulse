@@ -27,9 +27,13 @@ from .ui import Style, render, stats_line
 INTERNET_TARGETS = ("1.1.1.1", "8.8.8.8")  # Cloudflare and Google: if both fail, it's you
 
 # terminal control codes
-ALT_SCREEN_ON, ALT_SCREEN_OFF = "\x1b[?1049h", "\x1b[?1049l"  # a separate screen, like vim/htop use
 HIDE_CURSOR, SHOW_CURSOR = "\x1b[?25l", "\x1b[?25h"
-HOME, CLEAR_LINE_END, CLEAR_BELOW = "\x1b[H", "\x1b[K", "\x1b[J"
+CLEAR_LINE_END, CLEAR_BELOW = "\x1b[K", "\x1b[J"
+
+
+def lines_up(n: int) -> str:
+    """Move the cursor to the start of the line n lines above (ANSI 'CPL')."""
+    return f"\x1b[{n}F" if n else ""
 
 
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
@@ -97,26 +101,29 @@ def run_live(args: argparse.Namespace, paint: Style) -> int:
     threading.Thread(target=background, args=(s, args, stop), daemon=True).start()
     pool = ThreadPoolExecutor(max_workers=4)
     out = sys.stdout
-    out.write(ALT_SCREEN_ON + HIDE_CURSOR)
+    out.write(HIDE_CURSOR)
+    drawn = 0  # how many lines the previous frame used
     try:
         while True:
             start = time.monotonic()
             fast_checks(s, pool, timeout=min(1.0, args.interval))
             frame = render(s, paint, shutil.get_terminal_size().columns, live=True)
-            # Go to the top-left and overwrite instead of clearing: no flicker.
-            out.write(HOME + "\n".join(line + CLEAR_LINE_END for line in frame) + CLEAR_BELOW)
+            # Draw in place, inline (not full screen): jump back up over the last frame and
+            # overwrite it. Overwriting instead of clearing first means no flicker.
+            out.write(lines_up(drawn) + "".join(line + CLEAR_LINE_END + "\n" for line in frame) + CLEAR_BELOW)
             out.flush()
+            drawn = len(frame)
             time.sleep(max(0.0, args.interval - (time.monotonic() - start)))
     except KeyboardInterrupt:
         pass
     finally:
         stop.set()
-        out.write(SHOW_CURSOR + ALT_SCREEN_OFF)
+        out.write("\r" + CLEAR_LINE_END + SHOW_CURSOR)  # wipe the "^C" the terminal echoed
         out.flush()
         pool.shutdown(wait=False, cancel_futures=True)
-    # Like ping, leave a summary behind after quitting.
+    # The last frame stays on screen; like ping, add a one-line summary under it.
     v = verdict(s)
-    print(f"netpulse: {v.label.lower()} · {stats_line(s)}")
+    print(paint(f"netpulse: {v.label.lower()} · {stats_line(s)}", "38;5;108"))
     return 0
 
 

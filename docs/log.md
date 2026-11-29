@@ -21,3 +21,20 @@ This is the input for the /eod Q&A.
   UDP-connect trick for local IP, ANSI escape codes, alternate screen buffer, ThreadPoolExecutor, GIL, exit codes, pyproject console scripts.
 - Didn't understand:
 - Next: Homebrew tap (tag v0.1.0 release → formula in `homebrew-tap` repo), make repo public, maybe a GIF in the README.
+
+## 2026-11-29: compact solarpunk redesign
+- Built: the ~20-line full-screen box layout is now ~5 inline lines. A "garden" replaces the sparkline,
+  each verdict gets a sky icon, the colours are a solarpunk palette, and there's a "stable for 2m 13s" streak.
+  `--once` is 3 lines.
+- Decisions:
+  - Garden is upside down compared with a ping graph: tall = fast = healthy. It fits the plant metaphor, and a good connection looks lush.
+  - Inline redraw (move up N lines with `ESC[nF`, overwrite, `ESC[J`) instead of the alternate screen:
+    it takes only the space it needs, and the last frame stays in scrollback after Ctrl-C, like ping.
+  - Every line is clipped to width-1, because a line that wrapped would break the "move up N lines" maths.
+  - Rows are "chips" joined with " · " that wrap onto a new line on narrow terminals.
+  - The DNS server is hidden when it's the router (always the case on a hotspot), to save space.
+  - Single-width Unicode symbols (☀ ☁ ✿ ⌂), not emoji: emoji are 2 columns in some terminals and break alignment.
+  - 256-colour codes (`38;5;N`), not truecolor: macOS Terminal.app supports 256 everywhere.
+- Concepts: ANSI cursor movement (CPL, EL, ED), 256-colour palette, terminal autowrap, greedy line wrapping, monotonic clock.
+- Didn't understand:
+- Next: try it on the train; Homebrew tap; make the repo public.

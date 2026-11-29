@@ -3,27 +3,16 @@
 **A prettier `ping google.com`.** On a train, in a café or on your phone's hotspot, the wifi icon says connected, but is it *actually* working? `netpulse` tells you in about a second.
 
 ```
- netpulse v0.1.0                                 ctrl-c to quit
- ╭─────────────────────────────────────────────────────────────╮
- │ ● ONLINE  18 ms           ▂▂▁▃▂▁▁▂▅▂▁▂▂×▂▁▂                 │
- │ you're good to go                                           │
- ╰─────────────────────────────────────────────────────────────╯
-
- NETWORK
-  on        Wi-Fi (en0)  iPhone hotspot
-  local ip  172.20.10.4
-  router    172.20.10.1
-  dns       172.20.10.1
-  public ip 203.0.113.7
-
- CHECKS
-  ✓ router    3.8 ms        ping 172.20.10.1
-  ✓ dns       24 ms         google.com
-  ✓ internet  18 ms         1.1.1.1:443
-  ✓ web       54 ms         no login needed
-
- 17 sent · 6% loss · min/avg/max 12/21/88 ms
+☀ ONLINE  18 ms · all green, go                                       netpulse
+▅▇▇▆▇▇▅▇▇▆×▇▇▇▆▇▇▇▅▆▇▇▇▇▆▅▇▇▇▆▇▇▇▅▆▇▇▇▅▃▂▅▇▇▆▇▇▇▆▇▇▇▅▆▇▇...................
+⌂ router 3.8 ms · ◈ dns 24 ms · ⇅ internet 18 ms · ✿ web ok
+Wi-Fi en0 · iPhone hotspot · 172.20.10.4 → 172.20.10.1 · public 203.0.113.7
+✿ stable 2m 13s · 42 sent · 2% loss · 9/21/88 ms
 ```
+
+Five lines, drawn inline in a warm solarpunk palette (leaf green, sun gold, terracotta), updated every second.
+The second row is a **garden**: every check plants a stalk, and *taller means faster*.
+A healthy connection looks like a meadow; slow replies are short gold sprouts, and a lost packet is a terracotta `×`.
 
 ## What it checks
 
@@ -34,12 +23,12 @@
 | internet | TCP connect to 1.1.1.1 and 8.8.8.8 on port 443         | wifi is up but there's no internet       |
 | web      | fetches Apple's captive-portal test page               | the wifi wants you to log in (train/café) |
 
-It sums that up as one verdict: **ONLINE**, **SLOW**, **LOGIN NEEDED**, **DNS BROKEN**, **OFFLINE** or **NO NETWORK**.
+It sums that up as one verdict, with a sky to match: ☀ **ONLINE** · ☼ **SLOW** · ☂ **LOGIN NEEDED** · ❦ **DNS BROKEN** · ☁ **OFFLINE** · ☾ **NO NETWORK**.
 
 ## Use
 
 ```sh
-netpulse            # live view, refreshes every second (ctrl-c to quit)
+netpulse            # live view, refreshes every second (ctrl-c to quit, the last frame stays)
 netpulse -1         # check once and exit; exit code 0 = online, 1 = not
 netpulse -i 2       # check every 2 seconds
 netpulse --no-public-ip --no-color
