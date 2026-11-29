@@ -90,4 +90,6 @@ def verdict(s: State) -> Verdict:
     if s.internet.ms is not None and s.internet.ms >= SLOW_MS:
         return Verdict("SLOW", WARN, "connected, but replies are slow")
 
+    if s.internet.ms is not None and s.internet.ms >= 150:
+        return Verdict("ONLINE", GOOD, "online, a bit sluggish")
     return Verdict("ONLINE", GOOD, "all green, go")

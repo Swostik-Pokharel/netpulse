@@ -13,23 +13,22 @@ show it, so whenever we measure a line's width we strip those codes out first.
 
 from __future__ import annotations
 
+import math
 import re
 import time
 
 from .probes import Result
-from .status import BAD, GOOD, WAIT, WARN, State, verdict
+from .status import BAD, State, verdict
 
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
 # ---------- theme: a solarpunk palette (256-colour codes) ----------
 LEAF = "38;5;114"   # fresh green: healthy
-MOSS = "38;5;107"   # olive green: fine
 SUN = "38;5;221"    # warm gold: warning / slow
 CLAY = "38;5;173"   # terracotta: broken
 SAGE = "38;5;108"   # muted green-grey: labels, quiet text
 BOLD = "1;"
 
-TONE_COLOR = {GOOD: LEAF, WARN: SUN, BAD: CLAY, WAIT: SAGE}
 SKY = {  # one sky symbol per verdict (single-width Unicode, not emoji: emoji widths vary)
     "ONLINE": "☀", "SLOW": "☼", "LOGIN NEEDED": "☂", "DNS BROKEN": "❦",
     "OFFLINE": "☁", "NO NETWORK": "☾", "CHECKING": "✧",
@@ -94,7 +93,7 @@ def fmt_ms(ms: float | None) -> str:
 
 
 def fmt_duration(secs: float) -> str:
-    secs = int(secs)
+    secs = max(0, int(secs))
     if secs < 60:
         return f"{secs}s"
     if secs < 3600:
@@ -102,40 +101,74 @@ def fmt_duration(secs: float) -> str:
     return f"{secs // 3600}h {secs % 3600 // 60:02d}m"
 
 
+# ---------- speed -> colour ----------
+# One scale used everywhere: the top bar, every garden stalk, every latency number.
+# Fast is green, then it warms through moss and gold to orange and red as replies slow down.
+# (under this many ms, 256-colour palette index)
+SPEED_SCALE = [(30, 77), (60, 113), (100, 149), (150, 185), (220, 221), (300, 215), (450, 209)]
+SLOWEST = 203  # coral red: slower than everything above
+LOST_REDS = (196, 124)  # bright red / dark red: the bar pulses between them when the connection is lost
+INK = "38;5;16"  # near-black text on the bright bar
+WHITE = "38;5;231"
+
+
+def speed_index(ms: float) -> int:
+    for limit, idx in SPEED_SCALE:
+        if ms < limit:
+            return idx
+    return SLOWEST
+
+
 def latency_color(ms: float | None) -> str:
-    if ms is None:
-        return CLAY
-    return LEAF if ms < 100 else SUN if ms < 300 else CLAY
+    return f"38;5;{LOST_REDS[0] if ms is None else speed_index(ms)}"
 
 
 # ---------- the garden ----------
-# Each sample is a plant. Fast reply -> tall green stalk. Slow -> short gold sprout.
-# Lost packet -> a terracotta ×. Empty soil (no sample yet) -> a quiet dot.
+# Each sample is a plant, two rows tall (16 steps). Fast reply -> tall green stalk.
+# Slow -> short orange sprout. Lost packet -> a red ×. Empty soil (no sample yet) -> dots.
 # Taller = healthier, so a good connection looks like a lush meadow.
+# Height uses a log scale: 10 -> 20 ms matters as much as 100 -> 200 ms, like it feels.
 
-STALKS = "▁▂▃▄▅▆▇█"
-GROWTH = [(20, 7), (40, 6), (70, 5), (100, 4), (150, 3), (250, 2), (400, 1)]  # (under ms, height)
+STALKS = " ▁▂▃▄▅▆▇█"  # index 0 = nothing, 8 = a full cell
+FASTEST_MS, SLOWEST_MS = 10, 600
 
 
 def plant_height(ms: float) -> int:
-    for limit, height in GROWTH:
-        if ms < limit:
-            return height
-    return 0
+    """1 (barely a sprout) .. 16 (two full cells)."""
+    ms = min(max(ms, FASTEST_MS), SLOWEST_MS)
+    health = 1 - math.log(ms / FASTEST_MS) / math.log(SLOWEST_MS / FASTEST_MS)
+    return max(1, round(16 * health))
 
 
-def garden(samples: list, paint: Style, width: int) -> str:
+def garden(samples: list, paint: Style, width: int) -> list[str]:
+    """Two lines: the top halves of the stalks, then the bottom halves."""
     samples = samples[-width:]
-    out = []
+    top, bottom = [], []
     for ms in samples:
         if ms is None:
-            out.append(paint("×", BOLD + CLAY))
+            top.append(" ")
+            bottom.append(paint("×", BOLD + latency_color(None)))
             continue
-        h = plant_height(ms)
-        color = LEAF if h >= 5 else MOSS if h >= 3 else SUN if h >= 1 else CLAY
-        out.append(paint(STALKS[h], color))
-    soil = paint("." * (width - len(samples)), "38;5;239")
-    return "".join(out) + soil
+        h, color = plant_height(ms), latency_color(ms)
+        top.append(paint(STALKS[max(0, h - 8)], color))
+        bottom.append(paint(STALKS[min(h, 8)], color))
+    empty = width - len(samples)
+    return ["".join(top) + " " * empty, "".join(bottom) + paint("." * empty, "38;5;239")]
+
+
+# ---------- the top bar ----------
+
+def bar_color(s: State, v, now: float) -> tuple[int, bool]:
+    """(background colour index, lost?) for the top bar."""
+    if v.tone == BAD:  # offline / no network: full red, pulsing once a second
+        return LOST_REDS[int(now) % 2], True
+    if v.label == "LOGIN NEEDED":
+        return 215, False
+    if v.label == "DNS BROKEN":
+        return 209, False
+    if s.internet and s.internet.ok and s.internet.ms is not None:
+        return speed_index(s.internet.ms), False
+    return 240, False  # checking: grey
 
 
 # ---------- the lines ----------
@@ -147,7 +180,8 @@ def check_chip(name: str, r: Result | None, paint: Style) -> str:
     if not r.ok:
         return paint(f"{icon} {name} ✕ {r.detail or 'failed'}", CLAY)
     value = paint(fmt_ms(r.ms), latency_color(r.ms)) if name != "web" else paint("ok", LEAF)
-    return paint(icon, LEAF) + " " + paint(name, SAGE) + " " + value
+    icon_color = latency_color(r.ms) if r.ms is not None else LEAF
+    return paint(icon, icon_color) + " " + paint(name, SAGE) + " " + value
 
 
 def info_chips(s: State, paint: Style) -> list[str]:
@@ -184,21 +218,22 @@ def render(s: State, paint: Style, width: int = 80, live: bool = True, now: floa
     now = time.monotonic() if now is None else now
     width = max(30, min(width, 80)) - 1  # leave the last column free: some terminals wrap early
     v = verdict(s)
-    color = TONE_COLOR[v.tone]
+    bg, lost = bar_color(s, v, now)
 
-    # 1: sky + verdict + latency + hint, "netpulse" on the right if there's room
+    # 1: a solid bar, coloured by speed (or pulsing red when the connection is lost)
     ms = s.internet.ms if (s.internet and s.internet.ok) else None
-    head = paint(f"{SKY[v.label]} {v.label}", BOLD + color)
-    if ms is not None:
-        head += "  " + paint(fmt_ms(ms), BOLD + latency_color(ms))
-    head += paint(" · " + v.hint, SAGE)
-    brand = paint("netpulse", SAGE)
-    if visible_len(head) + 2 + len("netpulse") <= width:
-        head = pad(head, width - len("netpulse")) + brand
+    label = "CONNECTION LOST" if lost and v.label == "OFFLINE" else v.label
+    icon = "✕" if lost else SKY[v.label]
+    text = f" {icon} {label}" + (f"  {fmt_ms(ms)}" if ms is not None else "") + f" · {v.hint}"
+    if len(text) + len("netpulse ") + 2 <= width:
+        text = text.ljust(width - len("netpulse ")) + "netpulse "
+    bar = text[:width].ljust(width)
+    ink = WHITE if lost or bg in (240, 203) else INK
+    head = paint(bar, f"1;{ink};48;5;{bg}") if paint.enabled else bar.rstrip()
 
     lines = [head]
     if live:
-        lines.append(garden(list(s.history), paint, width))
+        lines += garden(list(s.history), paint, width)
     checks = [
         check_chip("router", s.gateway, paint),
         check_chip("dns", s.dns, paint),
@@ -210,7 +245,12 @@ def render(s: State, paint: Style, width: int = 80, live: bool = True, now: floa
     lines += chips(info_chips(s, paint), width, dot)
     if live and s.sent:
         lines += chips(stats_chips(s, paint, now), width, dot)
-    return [clip(line, width) for line in lines]
+    lines = [clip(line, width) for line in lines]
+    if lost and paint.enabled:
+        # Full red: everything under the bar turns red too. The garden keeps its shape,
+        # so you can still see when it dropped.
+        lines = [lines[0]] + [paint(ANSI.sub("", line), "38;5;203") for line in lines[1:]]
+    return lines
 
 
 def stats_line(s: State) -> str:

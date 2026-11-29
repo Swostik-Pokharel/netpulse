@@ -7,7 +7,7 @@ from netpulse import netinfo, probes
 from netpulse.netinfo import NetInfo
 from netpulse.probes import LOGIN_PAGE, Result
 from netpulse.status import State, verdict
-from netpulse.ui import Style, chips, clip, garden, render, visible_len
+from netpulse.ui import Style, chips, clip, garden, render, speed_index, visible_len
 
 CONNECTED = NetInfo(interface="en0", kind="Wi-Fi", local_ip="172.20.10.4",
                     gateway="172.20.10.1", dns=["172.20.10.1"])
@@ -100,6 +100,7 @@ class Verdicts(unittest.TestCase):
 
     def test_slow_and_lossy(self):
         self.assertEqual(self.label(state(internet=Result(True, 800))), "SLOW")
+        self.assertIn("sluggish", verdict(state(internet=Result(True, 200))).hint)
         s = state()
         for ok in [True, False, False, False, True]:  # last one got through
             s.record(Result(ok, 20 if ok else None))
@@ -122,9 +123,25 @@ class Streak(unittest.TestCase):
 class Drawing(unittest.TestCase):
     def test_garden(self):
         plain = Style(False)
-        line = garden([10, None, 120, 900], plain, 6)
-        self.assertEqual(line, "█×▄▁..")  # fast=tall, lost=×, slow=short, then empty soil
-        self.assertEqual(len(garden([10] * 50, plain, 6)), 6)  # only the newest that fit
+        top, bottom = garden([10, None, 600, 100], plain, 6)
+        # 10 ms = full two-cell stalk, lost = ×, 600 ms = tiny sprout, 100 ms = just under one cell
+        self.assertEqual(bottom, "█×▁▇..")
+        self.assertEqual(top, "█     ")
+        self.assertEqual([len(x) for x in garden([10] * 50, plain, 6)], [6, 6])  # newest that fit
+
+    def test_speed_colours_warm_up(self):
+        self.assertEqual(speed_index(15), 77)    # green
+        self.assertEqual(speed_index(250), 215)  # orange
+        self.assertEqual(speed_index(2000), 203)  # red
+
+    def test_lost_goes_full_red(self):
+        s = state(internet=Result(False, detail="timed out"), gateway=Result(False, detail="no reply"))
+        lines = render(s, Style(True), 80, now=0)
+        self.assertIn("48;5;196", lines[0])  # red bar
+        self.assertIn("CONNECTION LOST", lines[0])
+        self.assertIn("48;5;124", render(s, Style(True), 80, now=1)[0])  # pulses to dark red
+        for line in lines[1:]:
+            self.assertTrue(line.startswith("\x1b[38;5;203m"))  # everything below is red
 
     def test_clip_keeps_colour_codes_whole(self):
         s = Style(True)("hello world", "38;5;114")
@@ -142,10 +159,10 @@ class Drawing(unittest.TestCase):
             s.record(Result(True, 30))
         for width in (40, 60, 120):
             lines = render(s, Style(True), width)
-            self.assertLessEqual(len(lines), 9)
+            self.assertLessEqual(len(lines), 10)
             for line in lines:
                 self.assertLess(visible_len(line), min(width, 80))
-        self.assertLessEqual(len(render(s, Style(False), 100)), 5)  # wide terminal: 5 lines
+        self.assertLessEqual(len(render(s, Style(False), 100)), 6)  # wide terminal: 6 lines
         self.assertLessEqual(len(render(s, Style(False), 100, live=False)), 3)
 
     def test_hotspot_label(self):

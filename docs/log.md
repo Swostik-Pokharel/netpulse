@@ -38,3 +38,19 @@ This is the input for the /eod Q&A.
 - Concepts: ANSI cursor movement (CPL, EL, ED), 256-colour palette, terminal autowrap, greedy line wrapping, monotonic clock.
 - Didn't understand:
 - Next: try it on the train; Homebrew tap; make the repo public.
+
+## 2026-11-30: colours follow the speed, full red when lost
+- Built: the top line is a solid colour bar (background colour) that goes green → moss → gold → orange → red with latency.
+  The garden is 2 rows tall (16 steps) with each stalk coloured by its own speed. Connection lost = the bar pulses
+  bright/dark red, the label says CONNECTION LOST, and every line below turns red.
+  The ONLINE hint says "a bit sluggish" from 150 ms.
+- Decisions:
+  - One speed → colour scale (`SPEED_SCALE` in ui.py), used for the bar, the stalks and the numbers, so it all reads as one signal.
+  - Garden height on a log scale (10–600 ms): going from 10 to 20 ms feels as big as going from 100 to 200 ms.
+  - Pulse = pick the red from `int(now) % 2`, so each one-second tick alternates. No extra timer needed.
+  - Red mode strips the colour codes from the lines below the bar and repaints them red; the text and garden shape stay readable.
+  - Text on the bar is black on light colours and white on red/grey, for contrast.
+  - Checked the colours by drawing the ANSI frames to a PNG with Pillow (in a throwaway venv, not a project dependency).
+- Concepts: ANSI background colours (`48;5;N`), the xterm 256-colour cube, log scales, half-block "two row" bar charts, contrast.
+- Didn't understand:
+- Next: try it on the train; Homebrew tap; make the repo public.
