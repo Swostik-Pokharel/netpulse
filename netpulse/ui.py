@@ -19,28 +19,30 @@ import time
 
 from .probes import Result
 from .status import BAD, State, verdict
+from .themes import DEFAULT, Theme
 
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
-# ---------- theme: a solarpunk palette (256-colour codes) ----------
-LEAF = "38;5;114"   # fresh green: healthy
-SUN = "38;5;221"    # warm gold: warning / slow
-CLAY = "38;5;173"   # terracotta: broken
-SAGE = "38;5;108"   # muted green-grey: labels, quiet text
-FRAME = "38;5;242"  # grey: the table's borders
-SOIL = "38;5;238"   # dark grey: empty graph baseline
 BOLD = "1;"
 DOT = "●"
 
 
 class Style:
-    """paint("text", LEAF) -> green text, or plain text when colour is off."""
+    """paint("text", "38;5;114") -> green text, or plain text when colour is off.
 
-    def __init__(self, enabled: bool):
+    It also carries the theme, so every drawing function can ask for a colour by its job:
+    paint.c("ok") -> the theme's "ok" colour code. (See themes.py.)
+    """
+
+    def __init__(self, enabled: bool, theme: Theme = DEFAULT):
         self.enabled = enabled
+        self.theme = theme
 
     def __call__(self, text: str, code: str) -> str:
         return f"\x1b[{code}m{text}\x1b[0m" if self.enabled and text else text
+
+    def c(self, job: str) -> str:
+        return self.theme.code(getattr(self.theme, job))
 
 
 # ---------- measuring and fitting text ----------
@@ -95,23 +97,18 @@ def fmt_duration(secs: float) -> str:
 
 
 # ---------- speed -> colour ----------
-# One scale used everywhere: the status dot, every graph column, every latency number.
-# Fast is green, then it warms through moss and gold to orange and red as replies slow down.
-# (under this many ms, 256-colour palette index)
-SPEED_SCALE = [(30, 77), (60, 113), (100, 149), (150, 185), (220, 221), (300, 215), (450, 209)]
-SLOWEST = 203  # coral red: slower than everything above
-LOST_REDS = (196, 124)  # bright red / dark red: the status pulses between them when the connection is lost
+# One scale used everywhere: the status dot, every graph bar, every latency number.
+# The theme decides the colours (solarpunk: green -> gold -> red as replies slow down).
 
-
-def speed_index(ms: float) -> int:
-    for limit, idx in SPEED_SCALE:
+def speed_index(ms: float, theme: Theme = DEFAULT) -> int:
+    for limit, idx in theme.speed:
         if ms < limit:
             return idx
-    return SLOWEST
+    return theme.slowest
 
 
-def latency_color(ms: float | None) -> str:
-    return f"38;5;{LOST_REDS[0] if ms is None else speed_index(ms)}"
+def latency_color(ms: float | None, theme: Theme = DEFAULT) -> str:
+    return theme.code(theme.lost[0] if ms is None else speed_index(ms, theme))
 
 
 # ---------- the bar graph (cava-style) ----------
@@ -170,13 +167,13 @@ def bar_graph(samples: list, paint: Style, cols: int, rows: int, bars: Bars | No
         for ms, h in zip(samples, heights):
             bottom = r == rows - 1
             if bottom and ms is None:
-                cells.append(paint("×" * BAR_W, BOLD + latency_color(None)))
+                cells.append(paint("×" * BAR_W, BOLD + latency_color(None, paint.theme)))
                 continue
             eighths = min(8, max(0, round(h * rows * 8) - floor))
             if ms is False:
-                cells.append(paint("▁" * BAR_W, SOIL) if bottom else " " * BAR_W)
+                cells.append(paint("▁" * BAR_W, paint.c("soil")) if bottom else " " * BAR_W)
             elif eighths:
-                cells.append(paint(BLOCKS[eighths] * BAR_W, latency_color(ms)))
+                cells.append(paint(BLOCKS[eighths] * BAR_W, latency_color(ms, paint.theme)))
             else:
                 cells.append(" " * BAR_W)
         lines.append(pad(gap.join(cells), cols))
@@ -193,13 +190,13 @@ KEY_W, VALUE_W = 8, 15  # 15 = the longest IPv4 address; fixed widths: the table
 
 
 def table(rows: list[tuple[str, str]], paint: Style) -> list[str]:
-    edge = lambda left, mid, right: paint(left + "─" * (KEY_W + 2) + mid + "─" * (VALUE_W + 2) + right, FRAME)  # noqa: E731
-    bar = paint("│", FRAME)
+    edge = lambda left, mid, right: paint(left + "─" * (KEY_W + 2) + mid + "─" * (VALUE_W + 2) + right, paint.c("frame"))  # noqa: E731
+    bar = paint("│", paint.c("frame"))
     out = [edge("┌", "┬", "┐")]
     for key, value in rows:
         value = fit(value, VALUE_W)
         value = rpad(value, VALUE_W) if key in CHECKS else pad(value, VALUE_W)
-        out.append(f"{bar} {paint(pad(key, KEY_W), SAGE)} {bar} {value} {bar}")
+        out.append(f"{bar} {paint(pad(key, KEY_W), paint.c("label"))} {bar} {value} {bar}")
     out.append(edge("└", "┴", "┘"))
     return out
 
@@ -209,12 +206,12 @@ CHECKS = ("router", "dns", "internet", "web")
 
 def check_value(name: str, r: Result | None, paint: Style) -> str:
     if r is None:
-        return paint("…", SAGE)
+        return paint("…", paint.c("label"))
     if not r.ok:
-        return paint(f"✕ {r.detail or 'failed'}", CLAY)
+        return paint(f"✕ {r.detail or 'failed'}", paint.c("bad"))
     if name == "web":
-        return paint("ok", SAGE) + " " + paint(DOT, LEAF)
-    color = latency_color(r.ms)
+        return paint("ok", paint.c("label")) + " " + paint(DOT, paint.c("ok"))
+    color = latency_color(r.ms, paint.theme)
     return paint(fmt_ms(r.ms), color) + " " + paint(DOT, color)
 
 
@@ -222,15 +219,15 @@ def rows(s: State, paint: Style, live: bool) -> list[tuple[str, str]]:
     """Always 7 rows: the 4 checks, then the network, your IP, and loss (live) or public IP (once)."""
     results = {"router": s.gateway, "dns": s.dns, "internet": s.internet, "web": s.web}
     out = [(name, check_value(name, results[name], paint)) for name in CHECKS]
-    n, none = s.net, paint("—", SAGE)
+    n, none = s.net, paint("—", paint.c("label"))
     if n.is_iphone_hotspot:
-        out.append(("hotspot", paint("iPhone", SUN)))
+        out.append(("hotspot", paint("iPhone", paint.c("warn"))))
     else:
         out.append(((n.kind or "network").lower(), n.ssid or n.interface or none))
     out.append(("ip", n.local_ip or none))
     if live:
         loss = s.lost / s.sent if s.sent else 0
-        value = paint(f"{loss:.0%}", CLAY if loss >= 0.1 else LEAF) + paint(f" of {s.sent}", SAGE) if s.sent else none
+        value = paint(f"{loss:.0%}", paint.c("bad" if loss >= 0.1 else "ok")) + paint(f" of {s.sent}", paint.c("label")) if s.sent else none
         out.append(("loss", value))
     else:
         out.append(("public", s.public_ip or none))
@@ -239,34 +236,35 @@ def rows(s: State, paint: Style, live: bool) -> list[tuple[str, str]]:
 
 # ---------- the status line ----------
 
-def dot_color(s: State, v, now: float) -> tuple[int, bool]:
+def dot_color(s: State, v, now: float, t: Theme = DEFAULT) -> tuple[int, bool]:
     """(colour index, lost?) for the status dot and label."""
-    if v.tone == BAD:  # offline / no network: red, pulsing once a second
-        return LOST_REDS[int(now) % 2], True
+    if v.tone == BAD:  # offline / no network: pulsing once a second
+        return t.lost[int(now) % 2], True
     if v.label == "LOGIN NEEDED":
-        return 215, False
+        return t.warn, False
     if v.label == "DNS BROKEN":
-        return 209, False
+        return t.dns_broken, False
     if s.internet and s.internet.ok and s.internet.ms is not None:
-        return speed_index(s.internet.ms), False
-    return 245, False  # checking: grey
+        return speed_index(s.internet.ms, t), False
+    return t.waiting, False
 
 
 def status_line(s: State, paint: Style, width: int, now: float) -> tuple[str, bool]:
     """● ONLINE  18 ms · all green, go          ✿ 2m 13s   (right side: how long it's been stable)"""
     v = verdict(s)
-    idx, lost = dot_color(s, v, now)
-    color = f"38;5;{idx}"
+    t = paint.theme
+    idx, lost = dot_color(s, v, now, t)
+    color = t.code(idx)
     label = "CONNECTION LOST" if lost and v.label == "OFFLINE" else v.label
     ms = s.internet.ms if (s.internet and s.internet.ok) else None
     left = paint(DOT, color) + " " + paint(label, BOLD + color)
     if ms is not None:
         left += "  " + paint(fmt_ms(ms), color)
-    left += paint(f" · {v.hint}", SAGE)
+    left += paint(f" · {v.hint}", paint.c("label"))
     if s.stable_since is not None and s.sent > 1:
-        right = paint("✿ " + fmt_duration(now - s.stable_since), LEAF)
+        right = paint(t.streak + " " + fmt_duration(now - s.stable_since), paint.c("ok"))
     else:
-        right = paint("netpulse", SAGE)
+        right = paint("netpulse", paint.c("label"))
     if visible_len(left) + visible_len(right) + 2 <= width:
         left = pad(left, width - visible_len(right)) + right
     return fit(left, width), lost
@@ -302,7 +300,7 @@ def render(s: State, paint: Style, width: int = 80, live: bool = True, now: floa
     if lost and paint.enabled:
         # Full red: everything under the status line turns red too. The graph keeps its shape,
         # so you can still see when it dropped.
-        lines = [lines[0]] + [paint(ANSI.sub("", line), "38;5;203") for line in lines[1:]]
+        lines = [lines[0]] + [paint(ANSI.sub("", line), paint.c("lost_text")) for line in lines[1:]]
     return lines
 
 

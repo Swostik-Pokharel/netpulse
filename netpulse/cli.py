@@ -22,7 +22,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from . import __version__, netinfo, probes, simulate
+from . import __version__, netinfo, probes, simulate, themes
 from .status import State, verdict
 from .ui import Bars, Style, clip, render, stats_line
 
@@ -53,11 +53,16 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     p.add_argument("-i", "--interval", type=float, default=1.0, metavar="SEC", help="seconds between checks (default 1)")
     p.add_argument("--no-public-ip", action="store_true", help="don't ask api.ipify.org for your public IP")
     p.add_argument("--no-color", action="store_true", help="plain text (also respects NO_COLOR)")
+    p.add_argument("-t", "--theme", choices=list(themes.THEMES), metavar="NAME",
+                   default=os.environ.get("NETPULSE_THEME", themes.DEFAULT.name),
+                   help="colours: %(choices)s (default %(default)s; set NETPULSE_THEME to change it for good)")
     p.add_argument("--simulate", nargs="?", const="all", metavar="NAME",
                    choices=["all", *simulate.BY_NAME],
                    help="play made-up situations to see the UI, no network used: all of them, or one of %(choices)s")
     p.add_argument("-V", "--version", action="version", version=f"netpulse {__version__}")
     args = p.parse_args(argv)
+    if args.theme not in themes.THEMES:  # a typo in NETPULSE_THEME shouldn't crash the tool
+        args.theme = themes.DEFAULT.name
     args.interval = max(0.2, args.interval)
     return args
 
@@ -138,7 +143,7 @@ def run_simulate(args: argparse.Namespace, paint: Style) -> int:
                 width = shutil.get_terminal_size().columns
                 frame = render(s, paint, width, live=True, bars=bars)
                 # Clip the caption too: a line that wraps would break the "move up N lines" maths.
-                drawn = draw(out, [paint(clip(caption, width - 1), "38;5;242"), ""] + frame, drawn)
+                drawn = draw(out, [paint(clip(caption, width - 1), paint.c("frame")), ""] + frame, drawn)
                 time.sleep(1 / FPS)
     except KeyboardInterrupt:
         pass
@@ -176,14 +181,14 @@ def run_live(args: argparse.Namespace, paint: Style) -> int:
         out.flush()
     # The last frame stays on screen; like ping, add a one-line summary under it.
     v = verdict(s)
-    print(paint(f"netpulse: {v.label.lower()} · {stats_line(s)}", "38;5;108"))
+    print(paint(f"netpulse: {v.label.lower()} · {stats_line(s)}", paint.c("label")))
     return 0
 
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     color = not args.no_color and "NO_COLOR" not in os.environ and sys.stdout.isatty()
-    paint = Style(color)
+    paint = Style(color, themes.THEMES[args.theme])
     if args.simulate:
         return run_simulate(args, paint)
     # Piped into a file or another program? Live redrawing makes no sense there.

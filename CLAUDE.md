@@ -16,6 +16,7 @@ Python 3.9+, standard library only (no dependencies, on purpose: easy brew formu
 - `probes.py`: the checks, each returns a `Result`
 - `status.py`: `State` + `verdict()` (pure logic)
 - `ui.py`: State -> status line, retro table, braille dot graph; `cli.py`: flags, threads, the redraw loop
+- `themes.py`: colour themes (solarpunk, tokyo-night, void); ui.py asks for colours by job, never by number
 - `simulate.py`: fake scenarios for `--simulate` (see the UI without breaking your wifi)
 
 ## Conventions

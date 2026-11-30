@@ -1,5 +1,7 @@
 """Run with: python3 -m unittest -v   (no network needed, no dependencies)."""
 
+import os
+import re
 import struct
 import unittest
 
@@ -8,6 +10,7 @@ from netpulse.netinfo import NetInfo
 from netpulse.probes import LOGIN_PAGE, Result
 from netpulse.status import State, verdict
 from netpulse import simulate
+from netpulse.themes import THEMES, TOKYO_NIGHT, VOID
 from netpulse.ui import Bars, Style, bar_graph, clip, render, speed_index, table, visible_len
 
 CONNECTED = NetInfo(interface="en0", kind="Wi-Fi", local_ip="172.20.10.4",
@@ -139,7 +142,7 @@ class Drawing(unittest.TestCase):
         self.assertTrue(down > 0.5)  # falls slower than it rises, like cava
 
     def test_speed_colours_warm_up(self):
-        self.assertEqual(speed_index(15), 77)    # green
+        self.assertEqual(speed_index(15), 79)    # teal-green
         self.assertEqual(speed_index(250), 215)  # orange
         self.assertEqual(speed_index(2000), 203)  # red
 
@@ -206,6 +209,43 @@ class Drawing(unittest.TestCase):
             labels.add(verdict(s).label)
         # the simulations cover every verdict the UI can show
         self.assertEqual(labels, {"ONLINE", "SLOW", "OFFLINE", "LOGIN NEEDED", "DNS BROKEN", "NO NETWORK", "CHECKING"})
+
+
+class Themes(unittest.TestCase):
+    def codes(self, lines):
+        """Every 256-colour number used in some coloured lines."""
+        return {int(n) for n in re.findall(r"38;5;(\d+)", "\n".join(lines))}
+
+    def test_every_theme_draws_every_situation(self):
+        for theme in THEMES.values():
+            for caption, s in simulate.frames(list(simulate.BY_NAME), ticks=2):
+                lines = render(s, Style(True, theme), 60, now=0)
+                self.assertTrue(lines and all(visible_len(x) < 60 for x in lines), (theme.name, caption))
+                self.assertTrue(self.codes(lines) <= set(range(256)))
+
+    def test_themes_look_different(self):
+        *_, (_, s) = simulate.frames(["fast"], ticks=2)
+        tokyo = self.codes(render(s, Style(True, TOKYO_NIGHT), 60, now=0))
+        self.assertIn(51, tokyo)  # neon cyan bars when fast
+        self.assertFalse(tokyo & {79, 114})  # none of solarpunk's greens
+
+    def test_void_is_greyscale(self):
+        greys = set(range(232, 256)) | {16, 231}  # the grey ramp, plus pure black and white
+        for name in simulate.BY_NAME:
+            *_, (_, s) = simulate.frames([name], ticks=2)
+            for now in (0, 1):  # both halves of the "lost" pulse
+                self.assertTrue(self.codes(render(s, Style(True, VOID), 60, now=now)) <= greys, name)
+
+    def test_theme_flag_and_env(self):
+        from netpulse.cli import parse_args
+        self.assertEqual(parse_args(["--theme", "void"]).theme, "void")
+        os.environ["NETPULSE_THEME"] = "tokyo-night"
+        try:
+            self.assertEqual(parse_args([]).theme, "tokyo-night")
+            os.environ["NETPULSE_THEME"] = "nonsense"
+            self.assertEqual(parse_args([]).theme, "solarpunk")  # a typo falls back, no crash
+        finally:
+            del os.environ["NETPULSE_THEME"]
 
 
 if __name__ == "__main__":

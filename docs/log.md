@@ -106,3 +106,18 @@ This is the input for the /eod Q&A.
 - Concepts: frame rate vs. sample rate, easing / exponential smoothing, delta time (dt), producer/consumer threads, locks, race conditions.
 - Didn't understand:
 - Next: watch `netpulse --simulate`; tune RISE/FALL or bar width if it feels off; train test; Homebrew tap.
+
+## 2026-11-30: themes (solarpunk, tokyo-night, void)
+- Built: `--theme` / `-t` and `NETPULSE_THEME`. Three themes: **solarpunk** (default, now with a teal fastest colour and
+  slate-blue borders), **tokyo-night** (neon cyan → blue → violet → hot pink), **void** (dark greyscale only).
+- Decisions:
+  - A theme is a frozen dataclass of palette numbers per *job* (ok, warn, bad, label, frame, soil, speed scale, lost pulse…).
+    ui.py asks `paint.c("label")`, never a raw number, so adding a theme is just adding data.
+  - The theme rides along inside `Style` (the `paint` object), which every drawing function already gets, so no signatures changed.
+  - Void: failures are bright white instead of red, and "lost" pulses white/dark, so it stays pure greyscale (a test checks every colour code is a grey).
+  - A typo in NETPULSE_THEME falls back to the default instead of crashing (argparse doesn't check defaults against choices).
+  - Checked the look by rendering every theme × situation to a PNG with Pillow (throwaway venv, not a dependency).
+- Concepts: separating data from code (palettes as data), the xterm 256-colour layout (16–231 cube, 232–255 grey ramp),
+  frozen dataclasses, env vars as config defaults.
+- Didn't understand:
+- Next: make it brew-friendly (tag v0.1.0, homebrew-tap formula, public repo).
