@@ -1,5 +1,7 @@
 # netpulse
 
+[![checks](https://github.com/Swostik-Pokharel/netpulse/actions/workflows/ci.yml/badge.svg)](https://github.com/Swostik-Pokharel/netpulse/actions/workflows/ci.yml)
+
 **A prettier `ping google.com`.** On a train, in a café or on your phone's hotspot, the wifi icon says connected, but is it *actually* working? `netpulse` tells you in about a second.
 
 ```
@@ -75,9 +77,9 @@ git clone https://github.com/Swostik-Pokharel/netpulse && cd netpulse
 python3 -m netpulse
 ```
 
-Homebrew: coming soon.
+Homebrew: coming soon (`brew install swostik-pokharel/tap/netpulse`).
 
-Works on macOS and Linux.
+Works on macOS and Linux, Python 3.9+. Every change is checked on both by CI (see the badge).
 
 ## Notes
 
@@ -89,6 +91,7 @@ Works on macOS and Linux.
 ```sh
 python3 -m unittest -v     # tests, no network needed
 python3 -m netpulse        # run from source
+scripts/check.sh           # everything CI checks: tests, build, install into a clean venv, run it
 ```
 
 MIT licensed.

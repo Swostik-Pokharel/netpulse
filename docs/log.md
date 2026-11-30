@@ -121,3 +121,19 @@ This is the input for the /eod Q&A.
   frozen dataclasses, env vars as config defaults.
 - Didn't understand:
 - Next: make it brew-friendly (tag v0.1.0, homebrew-tap formula, public repo).
+
+## 2026-11-30: release checks (CI + packaging) before Homebrew
+- Built: `scripts/check.sh` (unit tests → build sdist + wheel → check the sdist's contents → install the wheel into an empty venv
+  → run `netpulse -V`, `--help`, two `--simulate` runs and a real `-1`). A GitHub Actions workflow runs that same script on
+  Ubuntu (Python 3.9, 3.13) and macOS (3.13). pyproject metadata (authors, keywords, classifiers, URLs), CHANGELOG.md,
+  docs/release.md (the tag → release → tap steps), CI badge.
+- Decisions:
+  - CI calls the same script you run locally, so "works on my machine" and "works in CI" are the same test.
+  - The real `-1` check may say offline on CI machines (they often block ping), so only a Python traceback fails it.
+  - `--simulate` into a pipe/log now prints one plain frame per situation instead of animating (like live mode falls back to `--once`).
+  - No `License ::` classifier: with the SPDX `license = "MIT"` field, setuptools refuses to build if both are set.
+  - **Found a real bug:** `f"{paint.c("label")}"` (same quotes nested in an f-string) is only valid on Python 3.12+,
+    so netpulse wouldn't start on 3.9–3.11. Came in with themes; this Mac runs 3.14 so tests never saw it. Fixed; CI on 3.9 now guards it.
+- Concepts: continuous integration, build matrix, sdist vs wheel, isolated venv install test, smoke tests, PEP 701 (f-string grammar in 3.12).
+- Didn't understand:
+- Next: `feat/brew`: bump/tag v0.1.0, GitHub release, make repo public (ask first), `homebrew-tap` formula.

@@ -196,7 +196,8 @@ def table(rows: list[tuple[str, str]], paint: Style) -> list[str]:
     for key, value in rows:
         value = fit(value, VALUE_W)
         value = rpad(value, VALUE_W) if key in CHECKS else pad(value, VALUE_W)
-        out.append(f"{bar} {paint(pad(key, KEY_W), paint.c("label"))} {bar} {value} {bar}")
+        key = paint(pad(key, KEY_W), paint.c("label"))  # outside the f-string: nested quotes need Python 3.12+
+        out.append(f"{bar} {key} {bar} {value} {bar}")
     out.append(edge("└", "┴", "┘"))
     return out
 

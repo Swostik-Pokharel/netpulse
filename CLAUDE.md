@@ -9,7 +9,7 @@ Python 3.9+, standard library only (no dependencies, on purpose: easy brew formu
 
 ## Run / test
 - `python3 -m netpulse` (live) / `-1` (once) / `--simulate [name]` (fake scenarios, no network)
-- `python3 -m unittest -v` (no network needed)
+- `python3 -m unittest -v` (no network needed); `scripts/check.sh` = full release check (same as CI)
 
 ## Layout
 - `netinfo.py`: ask the OS for interface/IPs/gateway/DNS (parsers are pure + tested)

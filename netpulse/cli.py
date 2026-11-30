@@ -132,6 +132,14 @@ def draw(out, frame: list[str], drawn: int) -> int:
 
 def run_simulate(args: argparse.Namespace, paint: Style) -> int:
     names = list(simulate.BY_NAME) if args.simulate == "all" else [args.simulate]
+    if not sys.stdout.isatty():
+        # Piped or logged (e.g. in CI): no animation or cursor codes, just the final frame of each situation.
+        last = {}  # caption -> State; each situation's State ends up at its final tick
+        for caption, s in simulate.frames(names, ticks=SIM_TICKS):
+            last[caption] = s
+        for caption, s in last.items():
+            print(caption, *render(s, paint, 80, live=True), "", sep="\n")
+        return 0
     out = sys.stdout
     out.write(HIDE_CURSOR)
     drawn, bars = 0, Bars()

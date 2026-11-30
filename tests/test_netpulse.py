@@ -236,6 +236,17 @@ class Themes(unittest.TestCase):
             for now in (0, 1):  # both halves of the "lost" pulse
                 self.assertTrue(self.codes(render(s, Style(True, VOID), 60, now=now)) <= greys, name)
 
+    def test_simulate_piped_prints_plain_frames(self):
+        import contextlib
+        import io
+        from netpulse.cli import main
+        buf = io.StringIO()  # not a terminal, like CI logs or `| less`
+        with contextlib.redirect_stdout(buf):
+            self.assertEqual(main(["--simulate", "lost", "--no-color"]), 0)
+        text = buf.getvalue()
+        self.assertIn("CONNECTION LOST", text)
+        self.assertNotIn("\x1b[", text)  # no cursor movement or colour codes
+
     def test_theme_flag_and_env(self):
         from netpulse.cli import parse_args
         self.assertEqual(parse_args(["--theme", "void"]).theme, "void")
