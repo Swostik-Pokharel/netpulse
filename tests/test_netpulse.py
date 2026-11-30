@@ -200,7 +200,7 @@ class Drawing(unittest.TestCase):
         self.assertIn("iPhone", text)
 
     def test_every_simulation_renders(self):
-        for caption, s in simulate.frames(list(simulate.BY_NAME), ticks=2):
+        for _caption, s in simulate.frames(list(simulate.BY_NAME), ticks=2):
             for width in (40, 100):
                 self.assertTrue(render(s, Style(True), width))
         labels = set()

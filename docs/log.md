@@ -140,4 +140,10 @@ This is the input for the /eod Q&A.
   - CI round 1 failed on Linux, which was useful: GitHub's Ubuntu image dropped Python 3.9 (now installed via uv), and
     `tar | grep -q` broke under `pipefail` with GNU tar (SIGPIPE: grep quits early, tar can't write). Now all 3 jobs pass.
   - First real Linux run: found eth0, IP, DNS, internet correctly; router ping blocked on GitHub's cloud machines (expected).
+  - Cross-check pass (ruff lint + reading every file + edge-case runs) found:
+    - `-i 0.2` also shrank the check timeout to 0.2 s, so any reply over 200 ms counted as *lost* (false CONNECTION LOST
+      on a slow hotspot). Checks run in their own thread now, so the timeout is a fixed 1 s.
+    - The exit summary read the history without the lock while the checker thread could still be writing → rare crash on Ctrl-C.
+    - NO_COLOR="" (empty) turned colour off; the no-color.org rule is "non-empty only".
+    - CI job token limited to read-only; a 140-char line with confusing `a + b if x else c`; CLAUDE.md still said "braille dot graph".
 - Next: `feat/brew`: bump/tag v0.1.0, GitHub release, make repo public (ask first), `homebrew-tap` formula.

@@ -228,7 +228,9 @@ def rows(s: State, paint: Style, live: bool) -> list[tuple[str, str]]:
     out.append(("ip", n.local_ip or none))
     if live:
         loss = s.lost / s.sent if s.sent else 0
-        value = paint(f"{loss:.0%}", paint.c("bad" if loss >= 0.1 else "ok")) + paint(f" of {s.sent}", paint.c("label")) if s.sent else none
+        value = none
+        if s.sent:
+            value = paint(f"{loss:.0%}", paint.c("bad" if loss >= 0.1 else "ok")) + paint(f" of {s.sent}", paint.c("label"))
         out.append(("loss", value))
     else:
         out.append(("public", s.public_ip or none))

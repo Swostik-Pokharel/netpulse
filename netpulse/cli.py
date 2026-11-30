@@ -28,6 +28,7 @@ from .ui import Bars, Style, clip, render, stats_line
 
 INTERNET_TARGETS = ("1.1.1.1", "8.8.8.8")  # Cloudflare and Google: if both fail, it's you
 FPS = 20  # redraws per second: smooth enough to look animated, still almost no CPU
+CHECK_TIMEOUT = 1.0  # seconds a live check may take. Not tied to -i: with -i 0.2, a 300 ms reply is slow, not lost.
 
 # The checker thread adds samples while the drawing loop reads them. Adding to a deque
 # while another thread copies it can raise "deque mutated during iteration", so both
@@ -93,7 +94,7 @@ def checker(s: State, args: argparse.Namespace, stop: threading.Event) -> None:
     with ThreadPoolExecutor(max_workers=4) as pool:
         while not stop.is_set():
             start = time.monotonic()
-            fast_checks(s, pool, timeout=min(1.0, args.interval))
+            fast_checks(s, pool, timeout=CHECK_TIMEOUT)
             stop.wait(max(0.0, args.interval - (time.monotonic() - start)))
 
 
@@ -188,14 +189,17 @@ def run_live(args: argparse.Namespace, paint: Style) -> int:
         out.write("\r" + CLEAR_LINE_END + SHOW_CURSOR)  # wipe the "^C" the terminal echoed
         out.flush()
     # The last frame stays on screen; like ping, add a one-line summary under it.
-    v = verdict(s)
-    print(paint(f"netpulse: {v.label.lower()} · {stats_line(s)}", paint.c("label")))
+    # Under the lock: the checker thread may still be finishing a round and adding to the history.
+    with LOCK:
+        summary = f"netpulse: {verdict(s).label.lower()} · {stats_line(s)}"
+    print(paint(summary, paint.c("label")))
     return 0
 
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-    color = not args.no_color and "NO_COLOR" not in os.environ and sys.stdout.isatty()
+    # NO_COLOR (no-color.org): any non-empty value turns colour off.
+    color = not args.no_color and not os.environ.get("NO_COLOR") and sys.stdout.isatty()
     paint = Style(color, themes.THEMES[args.theme])
     if args.simulate:
         return run_simulate(args, paint)
