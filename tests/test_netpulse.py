@@ -8,7 +8,7 @@ from netpulse.netinfo import NetInfo
 from netpulse.probes import LOGIN_PAGE, Result
 from netpulse.status import State, verdict
 from netpulse import simulate
-from netpulse.ui import Style, braille_graph, clip, render, speed_index, table, visible_len
+from netpulse.ui import Bars, Style, bar_graph, clip, render, speed_index, table, visible_len
 
 CONNECTED = NetInfo(interface="en0", kind="Wi-Fi", local_ip="172.20.10.4",
                     gateway="172.20.10.1", dns=["172.20.10.1"])
@@ -122,16 +122,21 @@ class Streak(unittest.TestCase):
 
 
 class Drawing(unittest.TestCase):
-    def test_braille_graph(self):
+    def test_bar_graph(self):
         plain = Style(False)
-        # 1 row = 4 dot heights. 10 ms = top dot, 600 ms = bottom dot.
-        (line,) = braille_graph([10, 600], plain, 1, 1)
-        self.assertEqual(line, chr(0x2800 + 0x01 + 0x80))  # left column top dot, right column bottom dot
-        (line,) = braille_graph([10, None], plain, 1, 1)
-        self.assertEqual(line, "×")  # a lost packet shows on the bottom row
-        (line,) = braille_graph([10, 10], plain, 3, 1)
-        self.assertEqual(line, "⣀⣀" + chr(0x2800 + 0x01 + 0x08))  # newest on the right, empty soil on the left
-        self.assertEqual(braille_graph([10] * 50, plain, 4, 2)[0], chr(0x2800 + 0x09) * 4)  # newest that fit
+        # 10 ms = full height, lost = × at the bottom, no sample yet = a faint ▁ baseline
+        self.assertEqual(bar_graph([10, None], plain, 5, 2), ["  █  ", "▁ █ ×"])
+        self.assertEqual(bar_graph([600], plain, 1, 2), [" ", "▁"])  # very slow: a tiny stub
+        self.assertEqual(bar_graph([10] * 50, plain, 5, 1), ["█ █ █"])  # only the newest that fit
+
+    def test_bars_glide(self):
+        bars = Bars()
+        self.assertEqual(bars.step([1.0], now=0.0), [0.0])  # first frame: starts flat
+        up = bars.step([1.0], now=0.1)[0]
+        self.assertTrue(0.5 < up < 1.0)  # rises most of the way in 0.1 s, not instantly
+        bars.step([1.0], now=2.0)
+        down = bars.step([0.0], now=2.1)[0]
+        self.assertTrue(down > 0.5)  # falls slower than it rises, like cava
 
     def test_speed_colours_warm_up(self):
         self.assertEqual(speed_index(15), 77)    # green
@@ -179,7 +184,7 @@ class Drawing(unittest.TestCase):
                 for line in render(s, Style(True), width, live=live):
                     self.assertLess(visible_len(line), min(width, 140))
         once = "\n".join(render(s, Style(False), 100, live=False))
-        self.assertFalse(any(0x2800 <= ord(ch) <= 0x28FF for ch in once))  # no braille anywhere
+        self.assertNotIn("█", once)  # no graph
         self.assertNotIn("min/avg/max", once)  # --once: no graph, no stats
 
     def test_graph_beside_or_under(self):

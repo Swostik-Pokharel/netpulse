@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from .netinfo import NetInfo
 from .probes import LOGIN_PAGE, Result
 
-HISTORY = 120  # internet samples kept for the dot graph (2 per column; the graph is at most ~30 columns)
+HISTORY = 120  # internet samples kept for the bar graph (more than fit on screen)
 SLOW_MS = 300
 FLAKY_LOSS = 0.3
 

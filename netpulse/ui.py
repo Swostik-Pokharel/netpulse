@@ -1,9 +1,9 @@
-"""Turns a State into a few lines of coloured text: a status line, a retro table, a dot graph.
+"""Turns a State into a few lines of coloured text: a status line, a retro table, a bar graph.
 
   ● ONLINE  19 ms · all green, go                    ✿ 2m 13s
-  ┌──────────┬──────────────┐    ⠈ ⠁⠈⠁   ⠐⠐⠑   ⡐      ⡀  ⢀ ⠈
-  │ router   │     4.1 ms ● │  ⢄⠑⠁⠁⠈   ⠔⣀   ⠁⠄⢂ ⠈⠌ ⢄⡠⢄⠠⡈⠐ ⠄⠂⡠
-  │ dns      │      17 ms ● │     ⠈ ⠁⠈⠒  ⠂⠂ ⠈⠐  ⠁ ⠒     ⠁⠁⠈
+  ┌──────────┬─────────────────┐  ▂             ▂       █
+  │ router   │        4.1 ms ● │  █ ▅ ▃ █   ▇   █ ▅ ▁ ▆ █ ▁ ▄
+  │ dns      │         17 ms ● │  █ █ █ █ ▇ █ █ █ █ █ █ █ █ █
   ...
 
 No dependencies, just ANSI escape codes. A code like "\x1b[38;5;114m" tells the
@@ -114,59 +114,72 @@ def latency_color(ms: float | None) -> str:
     return f"38;5;{LOST_REDS[0] if ms is None else speed_index(ms)}"
 
 
-# ---------- the braille dot graph ----------
-# A braille character is a 2-wide, 4-tall grid of dots: chr(0x2800 + bits), one bit per dot.
-# So each character holds 2 samples (left and right column) and 4 height steps.
-# Taller = faster, so a good connection looks like a full field of dots.
+# ---------- the bar graph (cava-style) ----------
+# One bar per check, newest on the right. Taller = faster, coloured by its own speed.
+# Each text cell can show 8 heights (▁▂▃▄▅▆▇█), so a bar 9 rows tall has 72 steps.
 # Height uses a log scale: 10 -> 20 ms matters as much as 100 -> 200 ms, like it feels.
+# Like cava, bars don't jump: `Bars` remembers the height each bar is *drawn* at and
+# glides it toward the real value a little every frame (fast up, slower down).
 
-BRAILLE = 0x2800
-LEFT_BITS = (0x40, 0x04, 0x02, 0x01)   # left column, bottom dot first
-RIGHT_BITS = (0x80, 0x20, 0x10, 0x08)  # right column, bottom dot first
+BLOCKS = " ▁▂▃▄▅▆▇█"  # index 0 = empty, 8 = a full cell
+BAR_W, BAR_GAP = 1, 1  # columns per bar and between bars
 FASTEST_MS, SLOWEST_MS = 10, 600
 
 
-def height(ms: float, steps: int) -> int:
-    """1 (one dot) .. steps (the full graph height)."""
+def health(ms: float) -> float:
+    """0.05 (very slow) .. 1.0 (10 ms or faster): how tall the bar should be."""
     ms = min(max(ms, FASTEST_MS), SLOWEST_MS)
-    health = 1 - math.log(ms / FASTEST_MS) / math.log(SLOWEST_MS / FASTEST_MS)
-    return max(1, round(steps * health))
+    return max(0.05, 1 - math.log(ms / FASTEST_MS) / math.log(SLOWEST_MS / FASTEST_MS))
 
 
-def braille_graph(samples: list, paint: Style, cols: int, rows: int) -> list[str]:
-    """`rows` lines of `cols` braille cells. Newest sample on the right; it scrolls left.
+class Bars:
+    """Animation memory: the height each bar is currently drawn at (0..1)."""
 
-    Each sample is ms, or None for a lost packet (drawn as a red × on the bottom row).
-    """
-    samples = list(samples)[-cols * 2:]
-    samples = [False] * (cols * 2 - len(samples)) + samples  # False = no sample yet
-    steps = rows * 4
+    RISE, FALL = 14.0, 5.0  # how quickly a bar catches up, per second (bigger = snappier)
+
+    def __init__(self):
+        self.shown: list[float] = []
+        self.last: float | None = None
+
+    def step(self, targets: list[float], now: float) -> list[float]:
+        dt = 0.0 if self.last is None else min(0.5, max(0.0, now - self.last))
+        self.last = now
+        n = len(targets)
+        self.shown = ([0.0] * n + self.shown)[-n:] if n else []  # resize, keeping the newest bars
+        for i, target in enumerate(targets):
+            rate = self.RISE if target > self.shown[i] else self.FALL
+            # Exponential easing: cover a fixed fraction of the remaining gap each second,
+            # so it looks the same at any frame rate.
+            self.shown[i] += (target - self.shown[i]) * (1 - math.exp(-rate * dt))
+        return self.shown
+
+
+def bar_graph(samples: list, paint: Style, cols: int, rows: int, bars: Bars | None = None,
+              now: float = 0.0) -> list[str]:
+    """`rows` lines, `cols` wide. Each sample is ms, or None for a lost packet (a red × at the bottom)."""
+    n = max(1, (cols + BAR_GAP) // (BAR_W + BAR_GAP))
+    samples = list(samples)[-n:]
+    samples = [False] * (n - len(samples)) + samples  # False = no sample yet
+    targets = [health(ms) if ms not in (None, False) else 0.0 for ms in samples]
+    heights = bars.step(targets, now) if bars else targets
+    gap = " " * BAR_GAP
     lines = []
     for r in range(rows):  # r = 0 is the top line
+        floor = (rows - 1 - r) * 8  # how many eighths sit below this line
         cells = []
-        for c in range(cols):
-            pair = samples[2 * c: 2 * c + 2]
+        for ms, h in zip(samples, heights):
             bottom = r == rows - 1
-            if bottom and None in pair:
-                cells.append(paint("×", BOLD + latency_color(None)))
+            if bottom and ms is None:
+                cells.append(paint("×" * BAR_W, BOLD + latency_color(None)))
                 continue
-            if bottom and pair == [False, False]:
-                cells.append(paint("⣀", SOIL))  # empty soil: a faint dotted baseline
-                continue
-            bits = 0
-            for ms, column in zip(pair, (LEFT_BITS, RIGHT_BITS)):
-                if ms in (None, False):
-                    continue
-                h = height(ms, steps)
-                for k, bit in enumerate(column):
-                    if (rows - 1 - r) * 4 + k == h - 1:  # only the tip: a light line of dots, not a wall
-                        bits |= bit
-            if not bits:
-                cells.append(" ")
-                continue
-            slowest = max(ms for ms in pair if ms not in (None, False))
-            cells.append(paint(chr(BRAILLE + bits), latency_color(slowest)))
-        lines.append("".join(cells))
+            eighths = min(8, max(0, round(h * rows * 8) - floor))
+            if ms is False:
+                cells.append(paint("▁" * BAR_W, SOIL) if bottom else " " * BAR_W)
+            elif eighths:
+                cells.append(paint(BLOCKS[eighths] * BAR_W, latency_color(ms)))
+            else:
+                cells.append(" " * BAR_W)
+        lines.append(pad(gap.join(cells), cols))
     return lines
 
 
@@ -176,7 +189,7 @@ def braille_graph(samples: list, paint: Style, cols: int, rows: int) -> list[str
 #   │ router   │     4.1 ms ● │
 #   └──────────┴──────────────┘
 
-KEY_W, VALUE_W = 8, 12  # fixed widths: the table never changes size, so the layout doesn't jump
+KEY_W, VALUE_W = 8, 15  # 15 = the longest IPv4 address; fixed widths: the table never changes size, so the layout doesn't jump
 
 
 def table(rows: list[tuple[str, str]], paint: Style) -> list[str]:
@@ -267,7 +280,9 @@ MIN_GRAPH = 12  # columns: narrower than this and the graph goes under the table
 GAP = "  "
 
 
-def render(s: State, paint: Style, width: int = 80, live: bool = True, now: float | None = None) -> list[str]:
+def render(s: State, paint: Style, width: int = 80, live: bool = True, now: float | None = None,
+           bars: Bars | None = None) -> list[str]:
+    """`bars` (optional) makes the graph glide between frames; without it, bars sit at their real height."""
     now = time.monotonic() if now is None else now
     width = max(30, min(width, MAX_WIDTH)) - 1  # leave the last column free: some terminals wrap early
     head, lost = status_line(s, paint, width, now)
@@ -279,10 +294,10 @@ def render(s: State, paint: Style, width: int = 80, live: bool = True, now: floa
     else:
         room = width - visible_len(box[0]) - len(GAP)
         if room >= MIN_GRAPH:  # graph to the right, as tall as the table
-            graph = braille_graph(s.history, paint, room, len(box))
+            graph = bar_graph(s.history, paint, room, len(box), bars, now)
             lines += [row + GAP + g for row, g in zip(box, graph)]
         else:  # very narrow terminal: a short graph under the table
-            lines += box + braille_graph(s.history, paint, width, 2)
+            lines += box + bar_graph(s.history, paint, width, 2, bars, now)
     lines = [clip(line, width) for line in lines]
     if lost and paint.enabled:
         # Full red: everything under the status line turns red too. The graph keeps its shape,

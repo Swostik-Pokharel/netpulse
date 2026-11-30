@@ -89,3 +89,20 @@ This is the input for the /eod Q&A.
 - Concepts: fixed-size layouts (no reflow), truncation with ellipsis, design constraints as tests (`test_fits_60_by_10`).
 - Didn't understand:
 - Next: watch `netpulse --simulate`; train test; Homebrew tap.
+
+## 2026-11-30: cava-style bars that glide
+- Built: the dot graph is now a bar graph like cava: one bar per check (1 column, 1 gap), taller = faster, coloured by speed,
+  ▁▂▃▄▅▆▇█ tops so a 9-row bar has 72 height steps. The screen redraws 20×/s and bars glide to their new height
+  (fast up, slower down) instead of jumping once a second. `--simulate` animates the same way.
+- Decisions:
+  - Animation lives in a tiny `Bars` class in ui.py (the height each bar is *drawn* at), passed into `render()`.
+    Without it (tests, `--once`) bars sit at their real height, so the drawing stays pure and testable.
+  - Exponential easing (`shown += gap × (1 − e^(−rate·dt))`): time-based, so it looks the same at any frame rate.
+    Rise rate 14/s, fall 5/s, so drops linger a moment, like cava's gravity.
+  - Checks moved out of the drawing loop into a `checker` thread. The loop only draws, so it never waits on the network.
+  - A `LOCK` around `record()` and `render()`: copying a deque while another thread appends can raise
+    "deque mutated during iteration".
+  - Value column 12 → 15 wide: the longest IPv4 address is 15 characters (it was being cut).
+- Concepts: frame rate vs. sample rate, easing / exponential smoothing, delta time (dt), producer/consumer threads, locks, race conditions.
+- Didn't understand:
+- Next: watch `netpulse --simulate`; tune RISE/FALL or bar width if it feels off; train test; Homebrew tap.

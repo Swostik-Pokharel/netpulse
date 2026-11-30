@@ -5,10 +5,11 @@ Three modes:
   --once / -1     one check, print, exit 0 if online else 1 (handy in scripts)
   --simulate      plays made-up situations (fast, lost, login page…) to show the UI, no network used
 
-Timing: the fast checks (router, dns, internet) run in parallel threads every
-tick, so a tick takes as long as the slowest one, not the sum. The slow ones
-(network info, captive portal, public IP) run in a background thread so they
-never make the screen stutter.
+Timing: the screen redraws 20 times a second so the bars can glide (like cava).
+The checks never run in that drawing loop: the fast ones (router, dns, internet)
+run in a background thread every second, in parallel with each other, so a round
+takes as long as the slowest one, not the sum. The slow ones (network info,
+captive portal, public IP) run in another background thread every 5 seconds.
 """
 
 from __future__ import annotations
@@ -23,9 +24,15 @@ from concurrent.futures import ThreadPoolExecutor
 
 from . import __version__, netinfo, probes, simulate
 from .status import State, verdict
-from .ui import Style, clip, render, stats_line
+from .ui import Bars, Style, clip, render, stats_line
 
 INTERNET_TARGETS = ("1.1.1.1", "8.8.8.8")  # Cloudflare and Google: if both fail, it's you
+FPS = 20  # redraws per second: smooth enough to look animated, still almost no CPU
+
+# The checker thread adds samples while the drawing loop reads them. Adding to a deque
+# while another thread copies it can raise "deque mutated during iteration", so both
+# sides take this lock first.
+LOCK = threading.Lock()
 
 # terminal control codes
 HIDE_CURSOR, SHOW_CURSOR = "\x1b[?25l", "\x1b[?25h"
@@ -68,9 +75,21 @@ def fast_checks(s: State, pool: ThreadPoolExecutor, timeout: float) -> None:
     gw = pool.submit(probes.icmp_ping, net.gateway, timeout) if net.gateway else None
     dns = pool.submit(probes.dns_query, net.dns[0], "google.com", timeout) if net.dns else None
 
-    s.record(best([f.result() for f in inet]))
-    s.gateway = gw.result() if gw else None
-    s.dns = dns.result() if dns else None
+    internet = best([f.result() for f in inet])
+    gateway = gw.result() if gw else None
+    dns_result = dns.result() if dns else None
+    with LOCK:
+        s.record(internet)
+        s.gateway, s.dns = gateway, dns_result
+
+
+def checker(s: State, args: argparse.Namespace, stop: threading.Event) -> None:
+    """Background thread: one round of fast checks every `interval` seconds."""
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        while not stop.is_set():
+            start = time.monotonic()
+            fast_checks(s, pool, timeout=min(1.0, args.interval))
+            stop.wait(max(0.0, args.interval - (time.monotonic() - start)))
 
 
 def slow_checks(s: State, args: argparse.Namespace) -> None:
@@ -110,14 +129,17 @@ def run_simulate(args: argparse.Namespace, paint: Style) -> int:
     names = list(simulate.BY_NAME) if args.simulate == "all" else [args.simulate]
     out = sys.stdout
     out.write(HIDE_CURSOR)
-    drawn = 0
+    drawn, bars = 0, Bars()
     try:
         for caption, s in simulate.frames(names, ticks=SIM_TICKS):
-            width = shutil.get_terminal_size().columns
-            frame = render(s, paint, width, live=True)
-            # Clip the caption too: a line that wraps would break the "move up N lines" maths.
-            drawn = draw(out, [paint(clip(caption, width - 1), "38;5;242"), ""] + frame, drawn)
-            time.sleep(args.interval * SIM_SPEEDUP)
+            # One fake check, then redraw at full speed until the next one, so the bars glide.
+            until = time.monotonic() + SIM_TICK_SECS
+            while time.monotonic() < until:
+                width = shutil.get_terminal_size().columns
+                frame = render(s, paint, width, live=True, bars=bars)
+                # Clip the caption too: a line that wraps would break the "move up N lines" maths.
+                drawn = draw(out, [paint(clip(caption, width - 1), "38;5;242"), ""] + frame, drawn)
+                time.sleep(1 / FPS)
     except KeyboardInterrupt:
         pass
     finally:
@@ -126,34 +148,32 @@ def run_simulate(args: argparse.Namespace, paint: Style) -> int:
     return 0
 
 
-SIM_TICKS = 20     # frames per scenario
-SIM_SPEEDUP = 0.3  # a simulated "second" lasts 0.3 s, so each scenario plays for about 6 s
+SIM_TICKS = 16       # fake checks per scenario
+SIM_TICK_SECS = 0.4  # a simulated "second" lasts 0.4 s, so each scenario plays for about 6 s
 
 
 def run_live(args: argparse.Namespace, paint: Style) -> int:
     s = State(net=netinfo.gather())
     stop = threading.Event()
-    # First slow check right away (in the background), then every 5s.
+    # First slow check right away (in the background), then every 5s. Fast checks every interval.
     threading.Thread(target=slow_checks, args=(s, args), daemon=True).start()
     threading.Thread(target=background, args=(s, args, stop), daemon=True).start()
-    pool = ThreadPoolExecutor(max_workers=4)
+    threading.Thread(target=checker, args=(s, args, stop), daemon=True).start()
     out = sys.stdout
     out.write(HIDE_CURSOR)
-    drawn = 0  # how many lines the previous frame used
+    drawn, bars = 0, Bars()  # drawn = how many lines the previous frame used
     try:
         while True:
-            start = time.monotonic()
-            fast_checks(s, pool, timeout=min(1.0, args.interval))
-            frame = render(s, paint, shutil.get_terminal_size().columns, live=True)
+            with LOCK:
+                frame = render(s, paint, shutil.get_terminal_size().columns, live=True, bars=bars)
             drawn = draw(out, frame, drawn)
-            time.sleep(max(0.0, args.interval - (time.monotonic() - start)))
+            time.sleep(1 / FPS)
     except KeyboardInterrupt:
         pass
     finally:
         stop.set()
         out.write("\r" + CLEAR_LINE_END + SHOW_CURSOR)  # wipe the "^C" the terminal echoed
         out.flush()
-        pool.shutdown(wait=False, cancel_futures=True)
     # The last frame stays on screen; like ping, add a one-line summary under it.
     v = verdict(s)
     print(paint(f"netpulse: {v.label.lower()} · {stats_line(s)}", "38;5;108"))

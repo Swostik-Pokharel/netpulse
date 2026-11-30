@@ -4,21 +4,21 @@
 
 ```
 ● ONLINE  19 ms · all green, go                    ✿ 2m 13s
-┌──────────┬──────────────┐    ⠈ ⠁⠈⠁   ⠐⠐⠑   ⡐      ⡀  ⢀ ⠈
-│ router   │     4.1 ms ● │  ⢄⠑⠁⠁⠈   ⠔⣀   ⠁⠄⢂ ⠈⠌ ⢄⡠⢄⠠⡈⠐ ⠄⠂⡠
-│ dns      │      17 ms ● │     ⠈ ⠁⠈⠒  ⠂⠂ ⠈⠐  ⠁ ⠒     ⠁⠁⠈
-│ internet │      19 ms ● │
-│ web      │         ok ● │
-│ wi-fi    │ home         │
-│ ip       │ 192.168.1.42 │
-│ loss     │ 0% of 220    │
-└──────────┴──────────────┘
+┌──────────┬─────────────────┐  ▂             ▂       █
+│ router   │        4.1 ms ● │  █ ▅ ▃ █   ▇   █ ▅ ▁ ▆ █ ▁ ▄
+│ dns      │         17 ms ● │  █ █ █ █ ▇ █ █ █ █ █ █ █ █ █
+│ internet │         19 ms ● │  █ █ █ █ █ █ █ █ █ █ █ █ █ █
+│ web      │            ok ● │  █ █ █ █ █ █ █ █ █ █ █ █ █ █
+│ wi-fi    │ home            │  █ █ █ █ █ █ █ █ █ █ █ █ █ █
+│ ip       │ 192.168.1.42    │  █ █ █ █ █ █ █ █ █ █ █ █ █ █
+│ loss     │ 0% of 220       │  █ █ █ █ █ █ █ █ █ █ █ █ █ █
+└──────────┴─────────────────┘  █ █ █ █ █ █ █ █ █ █ █ █ █ █
 ```
 
-A status line, a retro table and a dot graph, in 60×10 characters, drawn inline and updated every second. **The colours follow the speed**:
+A status line, a retro table and a cava-style bar graph, in 60×10 characters, drawn inline. It checks every second and redraws 20 times a second, so the bars glide. **The colours follow the speed**:
 
 - The `●` and the verdict (with `✿` how long it's been stable) are green when replies are fast, then warm through moss and gold to orange as they slow down.
-- The **dot graph** on the right plots every check: one dot per reply, *higher = faster*, each coloured by its own speed.
+- The **bar graph** on the right has one bar per check, *taller = faster*, each coloured by its own speed. Bars rise quickly and fall back slowly, like cava.
   On a narrow terminal it moves under the table.
 - **Connection lost?** The dot and label turn red and pulse, and everything under them goes red too. The graph keeps its shape,
   so you can see exactly when it dropped (`×` = lost packet).
