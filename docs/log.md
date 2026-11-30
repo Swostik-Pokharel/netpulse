@@ -134,6 +134,10 @@ This is the input for the /eod Q&A.
   - No `License ::` classifier: with the SPDX `license = "MIT"` field, setuptools refuses to build if both are set.
   - **Found a real bug:** `f"{paint.c("label")}"` (same quotes nested in an f-string) is only valid on Python 3.12+,
     so netpulse wouldn't start on 3.9–3.11. Came in with themes; this Mac runs 3.14 so tests never saw it. Fixed; CI on 3.9 now guards it.
-- Concepts: continuous integration, build matrix, sdist vs wheel, isolated venv install test, smoke tests, PEP 701 (f-string grammar in 3.12).
+- Concepts: continuous integration, build matrix, sdist vs wheel, isolated venv install test, smoke tests, PEP 701 (f-string grammar in 3.12),
+  SIGPIPE and `set -o pipefail`, end-of-life Python versions.
 - Didn't understand:
+  - CI round 1 failed on Linux, which was useful: GitHub's Ubuntu image dropped Python 3.9 (now installed via uv), and
+    `tar | grep -q` broke under `pipefail` with GNU tar (SIGPIPE: grep quits early, tar can't write). Now all 3 jobs pass.
+  - First real Linux run: found eth0, IP, DNS, internet correctly; router ping blocked on GitHub's cloud machines (expected).
 - Next: `feat/brew`: bump/tag v0.1.0, GitHub release, make repo public (ask first), `homebrew-tap` formula.
