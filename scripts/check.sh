@@ -26,8 +26,11 @@ step "2/3 build sdist + wheel"
 "$TMP/build-env/bin/python" -m build -q --outdir "$TMP/dist" .
 ls "$TMP/dist"
 sdist="$(ls "$TMP"/dist/netpulse-*.tar.gz)"
+# List the tarball once into a file. (Piping tar straight into `grep -q` breaks: grep stops reading
+# at the first match, tar gets a "write error", and `set -o pipefail` turns that into a failure.)
+tar tzf "$sdist" >"$TMP/sdist-files"
 for f in README.md LICENSE pyproject.toml netpulse/cli.py netpulse/themes.py tests/test_netpulse.py; do
-  tar tzf "$sdist" | grep -q "/$f\$" || { echo "sdist is missing $f"; exit 1; }
+  grep -q "/$f\$" "$TMP/sdist-files" || { echo "sdist is missing $f"; exit 1; }
 done
 echo "sdist has README, LICENSE, the package and the tests"
 

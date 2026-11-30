@@ -20,9 +20,11 @@ jobs:
           - { os: macos-latest, python: "3.13" }
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python }}
+      # Python comes from uv, not actions/setup-python: GitHub's current Ubuntu image no longer
+      # offers 3.9 (end of life Oct 2025), but uv still has standalone 3.9 builds.
+      - uses: astral-sh/setup-uv@v5
+      - name: Install Python ${{ matrix.python }}
+        run: |
+          uv python install ${{ matrix.python }}
+          echo "PYTHON=$(uv python find ${{ matrix.python }})" >> "$GITHUB_ENV"
       - run: scripts/check.sh
-        env:
-          PYTHON: python
