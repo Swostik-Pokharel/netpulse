@@ -8,14 +8,15 @@ Full vision in docs/vision.md.
 Python 3.9+, standard library only (no dependencies, on purpose: easy brew formula, easy to read).
 
 ## Run / test
-- `python3 -m netpulse` (live) / `python3 -m netpulse -1` (once)
+- `python3 -m netpulse` (live) / `-1` (once) / `--simulate [name]` (fake scenarios, no network)
 - `python3 -m unittest -v` (no network needed)
 
 ## Layout
 - `netinfo.py`: ask the OS for interface/IPs/gateway/DNS (parsers are pure + tested)
 - `probes.py`: the checks, each returns a `Result`
 - `status.py`: `State` + `verdict()` (pure logic)
-- `ui.py`: State -> coloured lines; `cli.py`: flags, threads, the redraw loop
+- `ui.py`: State -> status line, retro table, braille dot graph; `cli.py`: flags, threads, the redraw loop
+- `simulate.py`: fake scenarios for `--simulate` (see the UI without breaking your wifi)
 
 ## Conventions
 - No third-party dependencies. Ask before adding one.

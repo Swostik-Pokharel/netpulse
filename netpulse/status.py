@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from .netinfo import NetInfo
 from .probes import LOGIN_PAGE, Result
 
-HISTORY = 120  # internet samples kept for the garden (enough to fill a wide terminal)
+HISTORY = 280  # internet samples kept for the dot graph (2 per column, enough for a wide terminal)
 SLOW_MS = 300
 FLAKY_LOSS = 0.3
 

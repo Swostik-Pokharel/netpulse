@@ -54,3 +54,25 @@ This is the input for the /eod Q&A.
 - Concepts: ANSI background colours (`48;5;N`), the xterm 256-colour cube, log scales, half-block "two row" bar charts, contrast.
 - Didn't understand:
 - Next: try it on the train; Homebrew tap; make the repo public.
+
+## 2026-11-30: retro table + braille dot graph, and `--simulate`
+- Built: no more solid colour bar or block garden. The top line is a coloured `●` + verdict. Under it, a box-drawn
+  table (checks / network / stats) on the left and a braille dot graph on the right, as tall as the table, one dot per reply
+  (higher = faster), coloured by speed. Narrow terminal: the graph moves under the table (3 rows). `--once` = status + table.
+  New `netpulse --simulate [name]`: plays 13 made-up situations (fast, sluggish, slow, patchy, worsening, dropout, hotspot,
+  lost, router, login, dns, nonet, checking) so you can see every screen without touching the network.
+- Decisions:
+  - Braille for the graph: each character is a 2×4 grid of dots (`chr(0x2800 + bits)`), so one column holds 2 samples
+    and each row 4 height steps, while still being 1 character wide.
+  - Only the *tip* dot of each sample is drawn, not a filled bar: filled, a good connection became a solid wall of ⣿,
+    which was exactly the heavy look we were getting rid of.
+  - Newest sample on the right, so the graph scrolls left like most graphs. Lost packet = red `×` on the bottom row.
+  - Table columns size to their content; check values are right-aligned so the ms numbers and dots line up.
+  - Width cap raised from 80 to 140 so the graph can use a wide terminal; history raised to 280 samples to fill it.
+  - Simulation scenarios are plain data (`Scenario` in simulate.py) feeding the real `State.record()` and the real `render()`,
+    so what you see is exactly what the live mode would draw. Seeded random, so every run looks the same.
+  - The redraw code moved into one `draw()` helper used by both live mode and `--simulate`.
+- Concepts: Unicode braille block and its bit layout, box-drawing characters, side-by-side layout of coloured strings
+  (pad by *visible* length), scatter vs. filled charts, seeded pseudo-random numbers, dataclass `default_factory`.
+- Didn't understand:
+- Next: run `netpulse --simulate` and decide if tips-only or a faint fill under the dots reads better; then train test, Homebrew tap.

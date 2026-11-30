@@ -1,8 +1,9 @@
 """Command line entry point: parse flags, run the checks, draw the screen.
 
-Two modes:
+Three modes:
   live (default)  redraws every second until ctrl-c, like `ping`
   --once / -1     one check, print, exit 0 if online else 1 (handy in scripts)
+  --simulate      plays made-up situations (fast, lost, login page…) to show the UI, no network used
 
 Timing: the fast checks (router, dns, internet) run in parallel threads every
 tick, so a tick takes as long as the slowest one, not the sum. The slow ones
@@ -20,9 +21,9 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from . import __version__, netinfo, probes
+from . import __version__, netinfo, probes, simulate
 from .status import State, verdict
-from .ui import Style, render, stats_line
+from .ui import Style, clip, render, stats_line
 
 INTERNET_TARGETS = ("1.1.1.1", "8.8.8.8")  # Cloudflare and Google: if both fail, it's you
 
@@ -45,6 +46,9 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     p.add_argument("-i", "--interval", type=float, default=1.0, metavar="SEC", help="seconds between checks (default 1)")
     p.add_argument("--no-public-ip", action="store_true", help="don't ask api.ipify.org for your public IP")
     p.add_argument("--no-color", action="store_true", help="plain text (also respects NO_COLOR)")
+    p.add_argument("--simulate", nargs="?", const="all", metavar="NAME",
+                   choices=["all", *simulate.BY_NAME],
+                   help="play made-up situations to see the UI, no network used: all of them, or one of %(choices)s")
     p.add_argument("-V", "--version", action="version", version=f"netpulse {__version__}")
     args = p.parse_args(argv)
     args.interval = max(0.2, args.interval)
@@ -93,6 +97,39 @@ def run_once(args: argparse.Namespace, paint: Style) -> int:
     return 0 if verdict(s).online else 1
 
 
+def draw(out, frame: list[str], drawn: int) -> int:
+    """Draw in place, inline (not full screen): jump back up over the last frame and
+    overwrite it. Overwriting instead of clearing first means no flicker.
+    Returns how many lines this frame used, for next time."""
+    out.write(lines_up(drawn) + "".join(line + CLEAR_LINE_END + "\n" for line in frame) + CLEAR_BELOW)
+    out.flush()
+    return len(frame)
+
+
+def run_simulate(args: argparse.Namespace, paint: Style) -> int:
+    names = list(simulate.BY_NAME) if args.simulate == "all" else [args.simulate]
+    out = sys.stdout
+    out.write(HIDE_CURSOR)
+    drawn = 0
+    try:
+        for caption, s in simulate.frames(names, ticks=SIM_TICKS):
+            width = shutil.get_terminal_size().columns
+            frame = render(s, paint, width, live=True)
+            # Clip the caption too: a line that wraps would break the "move up N lines" maths.
+            drawn = draw(out, [paint(clip(caption, width - 1), "38;5;242"), ""] + frame, drawn)
+            time.sleep(args.interval * SIM_SPEEDUP)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        out.write("\r" + CLEAR_LINE_END + SHOW_CURSOR)
+        out.flush()
+    return 0
+
+
+SIM_TICKS = 20     # frames per scenario
+SIM_SPEEDUP = 0.3  # a simulated "second" lasts 0.3 s, so each scenario plays for about 6 s
+
+
 def run_live(args: argparse.Namespace, paint: Style) -> int:
     s = State(net=netinfo.gather())
     stop = threading.Event()
@@ -108,11 +145,7 @@ def run_live(args: argparse.Namespace, paint: Style) -> int:
             start = time.monotonic()
             fast_checks(s, pool, timeout=min(1.0, args.interval))
             frame = render(s, paint, shutil.get_terminal_size().columns, live=True)
-            # Draw in place, inline (not full screen): jump back up over the last frame and
-            # overwrite it. Overwriting instead of clearing first means no flicker.
-            out.write(lines_up(drawn) + "".join(line + CLEAR_LINE_END + "\n" for line in frame) + CLEAR_BELOW)
-            out.flush()
-            drawn = len(frame)
+            drawn = draw(out, frame, drawn)
             time.sleep(max(0.0, args.interval - (time.monotonic() - start)))
     except KeyboardInterrupt:
         pass
@@ -131,6 +164,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     color = not args.no_color and "NO_COLOR" not in os.environ and sys.stdout.isatty()
     paint = Style(color)
+    if args.simulate:
+        return run_simulate(args, paint)
     # Piped into a file or another program? Live redrawing makes no sense there.
     if args.once or not sys.stdout.isatty():
         return run_once(args, paint)

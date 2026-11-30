@@ -7,7 +7,8 @@ from netpulse import netinfo, probes
 from netpulse.netinfo import NetInfo
 from netpulse.probes import LOGIN_PAGE, Result
 from netpulse.status import State, verdict
-from netpulse.ui import Style, chips, clip, garden, render, speed_index, visible_len
+from netpulse import simulate
+from netpulse.ui import Style, braille_graph, clip, render, speed_index, table, visible_len
 
 CONNECTED = NetInfo(interface="en0", kind="Wi-Fi", local_ip="172.20.10.4",
                     gateway="172.20.10.1", dns=["172.20.10.1"])
@@ -121,13 +122,16 @@ class Streak(unittest.TestCase):
 
 
 class Drawing(unittest.TestCase):
-    def test_garden(self):
+    def test_braille_graph(self):
         plain = Style(False)
-        top, bottom = garden([10, None, 600, 100], plain, 6)
-        # 10 ms = full two-cell stalk, lost = ×, 600 ms = tiny sprout, 100 ms = just under one cell
-        self.assertEqual(bottom, "█×▁▇..")
-        self.assertEqual(top, "█     ")
-        self.assertEqual([len(x) for x in garden([10] * 50, plain, 6)], [6, 6])  # newest that fit
+        # 1 row = 4 dot heights. 10 ms = top dot, 600 ms = bottom dot.
+        (line,) = braille_graph([10, 600], plain, 1, 1)
+        self.assertEqual(line, chr(0x2800 + 0x01 + 0x80))  # left column top dot, right column bottom dot
+        (line,) = braille_graph([10, None], plain, 1, 1)
+        self.assertEqual(line, "×")  # a lost packet shows on the bottom row
+        (line,) = braille_graph([10, 10], plain, 3, 1)
+        self.assertEqual(line, "⣀⣀" + chr(0x2800 + 0x01 + 0x08))  # newest on the right, empty soil on the left
+        self.assertEqual(braille_graph([10] * 50, plain, 4, 2)[0], chr(0x2800 + 0x09) * 4)  # newest that fit
 
     def test_speed_colours_warm_up(self):
         self.assertEqual(speed_index(15), 77)    # green
@@ -137,9 +141,9 @@ class Drawing(unittest.TestCase):
     def test_lost_goes_full_red(self):
         s = state(internet=Result(False, detail="timed out"), gateway=Result(False, detail="no reply"))
         lines = render(s, Style(True), 80, now=0)
-        self.assertIn("48;5;196", lines[0])  # red bar
+        self.assertIn("38;5;196m●", lines[0])  # bright red dot
         self.assertIn("CONNECTION LOST", lines[0])
-        self.assertIn("48;5;124", render(s, Style(True), 80, now=1)[0])  # pulses to dark red
+        self.assertIn("38;5;124m●", render(s, Style(True), 80, now=1)[0])  # pulses to dark red
         for line in lines[1:]:
             self.assertTrue(line.startswith("\x1b[38;5;203m"))  # everything below is red
 
@@ -148,26 +152,44 @@ class Drawing(unittest.TestCase):
         self.assertEqual(visible_len(clip(s, 5)), 5)
         self.assertNotIn("\x1b[38;5", clip(s, 5)[-6:])
 
-    def test_chips_wrap(self):
-        self.assertEqual(chips(["aaaa", "bbbb", "cccc"], 11, " · "), ["aaaa · bbbb", "cccc"])
-        self.assertEqual(chips([None, "a", None], 10, " · "), ["a"])
+    def test_table_aligned(self):
+        paint = Style(True)
+        rows = table([[("router", paint("4 ms", "38;5;77"))], [("ip", "10.0.0.2"), ("public", "")]], paint, 80)
+        self.assertEqual(len({visible_len(r) for r in rows}), 1)  # every line the same width
+        self.assertTrue(rows[0].endswith("┐\x1b[0m") and "┼" in rows[2] and "┴" in rows[-1])
 
-    def test_compact_and_fits(self):
+    def test_fits_every_width(self):
         s = state(internet=Result(True, 20), gateway=Result(True, 3), dns=Result(True, 10), web=Result(True, 40))
         s.public_ip = "203.0.113.7"
-        for _ in range(150):
+        for _ in range(300):
             s.record(Result(True, 30))
-        for width in (40, 60, 120):
-            lines = render(s, Style(True), width)
-            self.assertLessEqual(len(lines), 10)
-            for line in lines:
-                self.assertLess(visible_len(line), min(width, 80))
-        self.assertLessEqual(len(render(s, Style(False), 100)), 6)  # wide terminal: 6 lines
-        self.assertLessEqual(len(render(s, Style(False), 100, live=False)), 3)
+        for width in (30, 40, 60, 120, 200):
+            for live in (True, False):
+                for line in render(s, Style(True), width, live=live):
+                    self.assertLess(visible_len(line), min(width, 140))
+        once = "\n".join(render(s, Style(False), 100, live=False))
+        self.assertFalse(any(0x2800 <= ord(ch) <= 0x28FF for ch in once))  # no braille anywhere
+        self.assertNotIn("min/avg/max", once)  # --once: no graph, no stats
+
+    def test_graph_beside_or_under(self):
+        s = state(internet=Result(True, 20))
+        wide, narrow = render(s, Style(False), 100), render(s, Style(False), 40)
+        self.assertEqual(len(narrow), len(wide) + 3)  # narrow: 3 graph rows under the table
 
     def test_hotspot_label(self):
         text = "\n".join(render(state(internet=Result(True, 20)), Style(False)))
-        self.assertIn("iPhone hotspot", text)
+        self.assertIn("iPhone", text)
+
+    def test_every_simulation_renders(self):
+        for caption, s in simulate.frames(list(simulate.BY_NAME), ticks=2):
+            for width in (40, 100):
+                self.assertTrue(render(s, Style(True), width))
+        labels = set()
+        for name in simulate.BY_NAME:
+            *_, (_, s) = simulate.frames([name], ticks=6)
+            labels.add(verdict(s).label)
+        # the simulations cover every verdict the UI can show
+        self.assertEqual(labels, {"ONLINE", "SLOW", "OFFLINE", "LOGIN NEEDED", "DNS BROKEN", "NO NETWORK", "CHECKING"})
 
 
 if __name__ == "__main__":
