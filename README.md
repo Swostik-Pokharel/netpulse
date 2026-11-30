@@ -23,6 +23,20 @@ A status line, a retro table and a cava-style bar graph, in 60×10 characters, d
 - **Connection lost?** The dot and label turn red and pulse, and everything under them goes red too. The graph keeps its shape,
   so you can see exactly when it dropped (`×` = lost packet).
 
+## Themes
+
+| theme | look |
+|---|---|
+| `solarpunk` (default) | leaf green → gold → terracotta, with teal and slate-blue hints |
+| `tokyo-night` | neon cyberpunk: cyan when fast → electric blue → violet → hot pink when slow |
+| `void` | dark greyscale, no colour at all: brighter = faster |
+
+```sh
+netpulse --theme tokyo-night
+export NETPULSE_THEME=void          # or set it once in your shell config
+netpulse --simulate --theme void    # preview a theme in every situation
+```
+
 ## What it checks
 
 | check    | how                                                    | if it fails                              |
@@ -40,6 +54,7 @@ It sums that up as one verdict: **ONLINE** · **SLOW** · **LOGIN NEEDED** · **
 netpulse            # live view, refreshes every second (ctrl-c to quit, the last frame stays)
 netpulse -1         # check once and exit; exit code 0 = online, 1 = not
 netpulse -i 2       # check every 2 seconds
+netpulse -t tokyo-night    # pick a theme (see below)
 netpulse --no-public-ip --no-color
 netpulse --simulate        # play made-up situations (fast, slow, lost, login page…) to see the UI; no network
 netpulse --simulate lost   # just one: fast sluggish slow patchy worsening dropout hotspot lost router login dns nonet checking
