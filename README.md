@@ -3,27 +3,21 @@
 **A prettier `ping google.com`.** On a train, in a café or on your phone's hotspot, the wifi icon says connected, but is it *actually* working? `netpulse` tells you in about a second.
 
 ```
-● ONLINE  18 ms · all green, go                                        netpulse
-┌─────────────┬────────────────┐   ⠈⠁  ⠐    ⠄ ⠄       ⠁       ⠉  ⢸ ⠁⠈⠁   ⠐⠠⠑
-│ router      │       3.8 ms ● │    ⠐ ⠈      ⢀⠠⠁   ⢀ ⠁   ⠁ ⢀⠠⠁⠂    ⡀     ⠄  ⠄⢀
-│ dns         │        24 ms ● │   ⠂ ⡠   ⣀⡀  ⠁ ⢀⠄⢄ ⠄⠂ ⠂⠌ ⠁⡀⠂⠈  ⡀ ⠐ ⠈ ⡀⠑ ⠁⠈   ⡈
-│ internet    │        18 ms ● │  ⠡   ⠂⡀⠢ ⠐⠊⠐   ⠈ ⠄ ⠈⢀  ⠒⠠⢀⠐ ⠠⠢ ⠄ ⠐⠂ ⠈  ⢀ ⡀⠠⢀ ⠑⡀
-│ web         │           ok ● │
-├─────────────┼────────────────┤
-│ wi-fi       │ “home” en0     │
-│ ip          │ 172.20.10.4    │
-│ gateway     │ 172.20.10.1    │
-│ public      │ 203.0.113.7    │
-├─────────────┼────────────────┤
-│ stable      │ 2m 13s         │
-│ loss        │ 2% of 42       │
-│ min/avg/max │ 9 / 21 / 88 ms │
-└─────────────┴────────────────┘
+● ONLINE  19 ms · all green, go                    ✿ 2m 13s
+┌──────────┬──────────────┐    ⠈ ⠁⠈⠁   ⠐⠐⠑   ⡐      ⡀  ⢀ ⠈
+│ router   │     4.1 ms ● │  ⢄⠑⠁⠁⠈   ⠔⣀   ⠁⠄⢂ ⠈⠌ ⢄⡠⢄⠠⡈⠐ ⠄⠂⡠
+│ dns      │      17 ms ● │     ⠈ ⠁⠈⠒  ⠂⠂ ⠈⠐  ⠁ ⠒     ⠁⠁⠈
+│ internet │      19 ms ● │
+│ web      │         ok ● │
+│ wi-fi    │ home         │
+│ ip       │ 192.168.1.42 │
+│ loss     │ 0% of 220    │
+└──────────┴──────────────┘
 ```
 
-A status line, a retro table and a dot graph, drawn inline and updated every second. **The colours follow the speed**:
+A status line, a retro table and a dot graph, in 60×10 characters, drawn inline and updated every second. **The colours follow the speed**:
 
-- The `●` and the verdict are green when replies are fast, then warm through moss and gold to orange as they slow down.
+- The `●` and the verdict (with `✿` how long it's been stable) are green when replies are fast, then warm through moss and gold to orange as they slow down.
 - The **dot graph** on the right plots every check: one dot per reply, *higher = faster*, each coloured by its own speed.
   On a narrow terminal it moves under the table.
 - **Connection lost?** The dot and label turn red and pulse, and everything under them goes red too. The graph keeps its shape,

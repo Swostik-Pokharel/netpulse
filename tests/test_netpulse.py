@@ -154,9 +154,20 @@ class Drawing(unittest.TestCase):
 
     def test_table_aligned(self):
         paint = Style(True)
-        rows = table([[("router", paint("4 ms", "38;5;77"))], [("ip", "10.0.0.2"), ("public", "")]], paint, 80)
-        self.assertEqual(len({visible_len(r) for r in rows}), 1)  # every line the same width
-        self.assertTrue(rows[0].endswith("┐\x1b[0m") and "┼" in rows[2] and "┴" in rows[-1])
+        rows = table([("router", paint("4 ms", "38;5;77")), ("wi-fi", "a-very-long-network-name"), ("ip", "")], paint)
+        self.assertEqual(len({visible_len(r) for r in rows}), 1)  # every line the same width, long values cut
+        self.assertIn("…", rows[2])
+        self.assertTrue(rows[0].endswith("┐\x1b[0m") and "┴" in rows[-1])
+
+    def test_fits_60_by_10(self):
+        for caption, s in simulate.frames(list(simulate.BY_NAME), ticks=2):
+            for width in (60, 200):  # a wide terminal doesn't stretch it
+                lines = render(s, Style(True), width)
+                self.assertLessEqual(len(lines), 10, caption)
+                self.assertTrue(all(visible_len(line) < 60 for line in lines), caption)
+
+    def test_clip_without_colour_adds_no_codes(self):
+        self.assertEqual(clip("hello world", 5), "hello")
 
     def test_fits_every_width(self):
         s = state(internet=Result(True, 20), gateway=Result(True, 3), dns=Result(True, 10), web=Result(True, 40))
@@ -174,7 +185,7 @@ class Drawing(unittest.TestCase):
     def test_graph_beside_or_under(self):
         s = state(internet=Result(True, 20))
         wide, narrow = render(s, Style(False), 100), render(s, Style(False), 40)
-        self.assertEqual(len(narrow), len(wide) + 3)  # narrow: 3 graph rows under the table
+        self.assertEqual(len(narrow), len(wide) + 2)  # narrow: 2 graph rows under the table
 
     def test_hotspot_label(self):
         text = "\n".join(render(state(internet=Result(True, 20)), Style(False)))

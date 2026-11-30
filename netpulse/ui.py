@@ -1,11 +1,10 @@
 """Turns a State into a few lines of coloured text: a status line, a retro table, a dot graph.
 
-  ● ONLINE  18 ms · all green, go                                   netpulse
-  ┌─────────────┬────────────────┐   ⠈⠁  ⠐    ⠄ ⠄        ⠁      ⠉  ⠈ ⠁⠈⠁   ⠐⠠⠑
-  │ router      │       4.1 ms ● │    ⠐ ⠈      ⢀⠠⠁   ⢀ ⠁   ⠁ ⢀⠠⠁⠂    ⡀     ⠄  ⠄
-  │ dns         │        17 ms ● │   ⠂ ⡠   ⣀⡀  ⠁ ⢀⠄⢄ ⠄⠂ ⠂⠌ ⠁⡀⠂⠈  ⡀ ⠐ ⠈ ⡀⠑ ⠁⠈
-  │ ...         │                │   (one dot per reply: higher = faster)
-  └─────────────┴────────────────┘
+  ● ONLINE  19 ms · all green, go                    ✿ 2m 13s
+  ┌──────────┬──────────────┐    ⠈ ⠁⠈⠁   ⠐⠐⠑   ⡐      ⡀  ⢀ ⠈
+  │ router   │     4.1 ms ● │  ⢄⠑⠁⠁⠈   ⠔⣀   ⠁⠄⢂ ⠈⠌ ⢄⡠⢄⠠⡈⠐ ⠄⠂⡠
+  │ dns      │      17 ms ● │     ⠈ ⠁⠈⠒  ⠂⠂ ⠈⠐  ⠁ ⠒     ⠁⠁⠈
+  ...
 
 No dependencies, just ANSI escape codes. A code like "\x1b[38;5;114m" tells the
 terminal "switch to colour 114 of the 256-colour palette". The terminal doesn't
@@ -70,7 +69,12 @@ def clip(s: str, width: int) -> str:
         else:
             out.append(token[: width - seen])
             seen += len(out[-1])
-    return "".join(out) + "\x1b[0m"
+    return "".join(out) + ("\x1b[0m" if ANSI.search(s) else "")  # reset colour only if there was any
+
+
+def fit(s: str, width: int) -> str:
+    """Like clip, but end with … so you can tell something was cut."""
+    return s if visible_len(s) <= width else clip(s, width - 1) + "…"
 
 
 # ---------- formatting values ----------
@@ -167,26 +171,23 @@ def braille_graph(samples: list, paint: Style, cols: int, rows: int) -> list[str
 
 
 # ---------- the retro table ----------
-# A key/value table with box-drawing borders, split into sections:
-#   ┌──────┬──────┐   ├──────┼──────┤   └──────┴──────┘   │ key  │ value│
+# A small key/value table with box-drawing borders:
+#   ┌──────────┬──────────────┐
+#   │ router   │     4.1 ms ● │
+#   └──────────┴──────────────┘
 
-def table(sections: list[list[tuple[str, str]]], paint: Style, max_width: int) -> list[str]:
-    sections = [sec for sec in sections if sec]
-    rows = [row for sec in sections for row in sec]
-    kw = max(len(k) for k, _ in rows)
-    vw = max(14, max(visible_len(v) for _, v in rows))
-    vw = max(4, min(vw, max_width - kw - 7))  # 7 = the borders and padding: "│ " " │ " " │"
-    line = lambda left, mid, right: paint(left + "─" * (kw + 2) + mid + "─" * (vw + 2) + right, FRAME)  # noqa: E731
+KEY_W, VALUE_W = 8, 12  # fixed widths: the table never changes size, so the layout doesn't jump
+
+
+def table(rows: list[tuple[str, str]], paint: Style) -> list[str]:
+    edge = lambda left, mid, right: paint(left + "─" * (KEY_W + 2) + mid + "─" * (VALUE_W + 2) + right, FRAME)  # noqa: E731
     bar = paint("│", FRAME)
-    out = [line("┌", "┬", "┐")]
-    for i, sec in enumerate(sections):
-        if i:
-            out.append(line("├", "┼", "┤"))
-        for key, value in sec:
-            value = clip(value, vw)
-            value = rpad(value, vw) if key in CHECKS else pad(value, vw)
-            out.append(f"{bar} {paint(pad(key, kw), SAGE)} {bar} {value} {bar}")
-    out.append(line("└", "┴", "┘"))
+    out = [edge("┌", "┬", "┐")]
+    for key, value in rows:
+        value = fit(value, VALUE_W)
+        value = rpad(value, VALUE_W) if key in CHECKS else pad(value, VALUE_W)
+        out.append(f"{bar} {paint(pad(key, KEY_W), SAGE)} {bar} {value} {bar}")
+    out.append(edge("└", "┴", "┘"))
     return out
 
 
@@ -204,40 +205,23 @@ def check_value(name: str, r: Result | None, paint: Style) -> str:
     return paint(fmt_ms(r.ms), color) + " " + paint(DOT, color)
 
 
-def check_rows(s: State, paint: Style) -> list[tuple[str, str]]:
+def rows(s: State, paint: Style, live: bool) -> list[tuple[str, str]]:
+    """Always 7 rows: the 4 checks, then the network, your IP, and loss (live) or public IP (once)."""
     results = {"router": s.gateway, "dns": s.dns, "internet": s.internet, "web": s.web}
-    return [(name, check_value(name, results[name], paint)) for name in CHECKS]
-
-
-def net_rows(s: State, paint: Style) -> list[tuple[str, str]]:
-    n = s.net
-    rows = []
-    if n.interface:
-        name = f"“{n.ssid}” " if n.ssid else ""
-        rows.append(((n.kind or "link").lower(), name + paint(n.interface, SAGE)))
+    out = [(name, check_value(name, results[name], paint)) for name in CHECKS]
+    n, none = s.net, paint("—", SAGE)
     if n.is_iphone_hotspot:
-        rows.append(("hotspot", paint("iPhone", SUN)))
-    if n.local_ip:
-        rows.append(("ip", n.local_ip))
-    if n.gateway:
-        rows.append(("gateway", n.gateway))
-    if n.dns and n.dns[0] != n.gateway:  # skip if same as the router (always, on a hotspot)
-        rows.append(("dns server", n.dns[0]))
-    if s.public_ip:
-        rows.append(("public", s.public_ip))
-    return rows
-
-
-def stats_rows(s: State, paint: Style, now: float) -> list[tuple[str, str]]:
-    rows = []
-    if s.stable_since is not None and s.sent > 1:
-        rows.append(("stable", paint(fmt_duration(now - s.stable_since), LEAF)))
-    loss = s.lost / s.sent if s.sent else 0
-    rows.append(("loss", paint(f"{loss:.0%}", CLAY if loss >= 0.1 else LEAF) + paint(f" of {s.sent}", SAGE)))
-    if s.all_ms:
-        avg = sum(s.all_ms) / len(s.all_ms)
-        rows.append(("min/avg/max", f"{min(s.all_ms):.0f} / {avg:.0f} / {max(s.all_ms):.0f} ms"))
-    return rows
+        out.append(("hotspot", paint("iPhone", SUN)))
+    else:
+        out.append(((n.kind or "network").lower(), n.ssid or n.interface or none))
+    out.append(("ip", n.local_ip or none))
+    if live:
+        loss = s.lost / s.sent if s.sent else 0
+        value = paint(f"{loss:.0%}", CLAY if loss >= 0.1 else LEAF) + paint(f" of {s.sent}", SAGE) if s.sent else none
+        out.append(("loss", value))
+    else:
+        out.append(("public", s.public_ip or none))
+    return out
 
 
 # ---------- the status line ----------
@@ -256,6 +240,7 @@ def dot_color(s: State, v, now: float) -> tuple[int, bool]:
 
 
 def status_line(s: State, paint: Style, width: int, now: float) -> tuple[str, bool]:
+    """● ONLINE  18 ms · all green, go          ✿ 2m 13s   (right side: how long it's been stable)"""
     v = verdict(s)
     idx, lost = dot_color(s, v, now)
     color = f"38;5;{idx}"
@@ -265,16 +250,20 @@ def status_line(s: State, paint: Style, width: int, now: float) -> tuple[str, bo
     if ms is not None:
         left += "  " + paint(fmt_ms(ms), color)
     left += paint(f" · {v.hint}", SAGE)
-    brand = paint("netpulse", SAGE)
-    if visible_len(left) + len("netpulse") + 2 <= width:
-        left = pad(left, width - len("netpulse")) + brand
-    return left, lost
+    if s.stable_since is not None and s.sent > 1:
+        right = paint("✿ " + fmt_duration(now - s.stable_since), LEAF)
+    else:
+        right = paint("netpulse", SAGE)
+    if visible_len(left) + visible_len(right) + 2 <= width:
+        left = pad(left, width - visible_len(right)) + right
+    return fit(left, width), lost
 
 
 # ---------- putting it together ----------
+# The whole view fits in 60 columns x 10 lines: status line, then the table with the graph beside it.
 
-MAX_WIDTH = 140  # wider than this and the eye has to travel too far
-MIN_GRAPH = 20   # columns: narrower than this and the graph goes under the table instead
+MAX_WIDTH = 60
+MIN_GRAPH = 12  # columns: narrower than this and the graph goes under the table instead
 GAP = "  "
 
 
@@ -282,11 +271,7 @@ def render(s: State, paint: Style, width: int = 80, live: bool = True, now: floa
     now = time.monotonic() if now is None else now
     width = max(30, min(width, MAX_WIDTH)) - 1  # leave the last column free: some terminals wrap early
     head, lost = status_line(s, paint, width, now)
-
-    sections = [check_rows(s, paint), net_rows(s, paint)]
-    if live and s.sent:
-        sections.append(stats_rows(s, paint, now))
-    box = table(sections, paint, width)
+    box = table(rows(s, paint, live), paint)
 
     lines = [head]
     if not live:
@@ -296,8 +281,8 @@ def render(s: State, paint: Style, width: int = 80, live: bool = True, now: floa
         if room >= MIN_GRAPH:  # graph to the right, as tall as the table
             graph = braille_graph(s.history, paint, room, len(box))
             lines += [row + GAP + g for row, g in zip(box, graph)]
-        else:  # narrow terminal: graph under the table
-            lines += box + braille_graph(s.history, paint, width, 3)
+        else:  # very narrow terminal: a short graph under the table
+            lines += box + braille_graph(s.history, paint, width, 2)
     lines = [clip(line, width) for line in lines]
     if lost and paint.enabled:
         # Full red: everything under the status line turns red too. The graph keeps its shape,

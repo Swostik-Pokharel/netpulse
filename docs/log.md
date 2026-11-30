@@ -76,3 +76,16 @@ This is the input for the /eod Q&A.
   (pad by *visible* length), scatter vs. filled charts, seeded pseudo-random numbers, dataclass `default_factory`.
 - Didn't understand:
 - Next: run `netpulse --simulate` and decide if tips-only or a faint fill under the dots reads better; then train test, Homebrew tap.
+
+## 2026-11-30: compact 60×10 layout
+- Built: the whole live view now fits in 60 columns × 10 lines: status line, then a 7-row table with the dot graph
+  beside it at the same height. A wide terminal no longer stretches the graph. The stable streak moved to the status line (`✿ 2m 13s`).
+- Decisions:
+  - Fixed table size (8 + 12 wide, always 7 rows: 4 checks, network, ip, loss) so the layout never jumps; unknowns show `—`.
+  - Dropped from the screen to fit: gateway, dns server, public ip (still in `--once`), min/avg/max (still in the exit summary).
+  - Cut text ends in `…` (`fit()`), so you can tell something was shortened.
+  - Fixed a small old bug: `clip()` added a colour-reset code even when colour was off.
+  - History back to 120 samples: the graph is ~30 columns × 2 samples.
+- Concepts: fixed-size layouts (no reflow), truncation with ellipsis, design constraints as tests (`test_fits_60_by_10`).
+- Didn't understand:
+- Next: watch `netpulse --simulate`; train test; Homebrew tap.
