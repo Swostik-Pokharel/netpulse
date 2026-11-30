@@ -10,12 +10,27 @@ readme = "README.md"
 license = "MIT"
 requires-python = ">=3.9"
 dependencies = []  # standard library only, on purpose
+authors = [{ name = "Swostik Pokharel" }]
+keywords = ["ping", "wifi", "network", "latency", "terminal", "cli", "monitoring"]
 classifiers = [
+    "Development Status :: 4 - Beta",
     "Environment :: Console",
+    "Intended Audience :: End Users/Desktop",
     "Operating System :: MacOS",
     "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "Topic :: System :: Networking :: Monitoring",
 ]
+
+[project.urls]
+Homepage = "https://github.com/Swostik-Pokharel/netpulse"
+Issues = "https://github.com/Swostik-Pokharel/netpulse/issues"
+Changelog = "https://github.com/Swostik-Pokharel/netpulse/blob/main/CHANGELOG.md"
 
 [project.scripts]
 netpulse = "netpulse.cli:main"

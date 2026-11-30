@@ -196,7 +196,8 @@ def table(rows: list[tuple[str, str]], paint: Style) -> list[str]:
     for key, value in rows:
         value = fit(value, VALUE_W)
         value = rpad(value, VALUE_W) if key in CHECKS else pad(value, VALUE_W)
-        out.append(f"{bar} {paint(pad(key, KEY_W), paint.c("label"))} {bar} {value} {bar}")
+        key = paint(pad(key, KEY_W), paint.c("label"))  # outside the f-string: nested quotes need Python 3.12+
+        out.append(f"{bar} {key} {bar} {value} {bar}")
     out.append(edge("└", "┴", "┘"))
     return out
 
@@ -227,7 +228,9 @@ def rows(s: State, paint: Style, live: bool) -> list[tuple[str, str]]:
     out.append(("ip", n.local_ip or none))
     if live:
         loss = s.lost / s.sent if s.sent else 0
-        value = paint(f"{loss:.0%}", paint.c("bad" if loss >= 0.1 else "ok")) + paint(f" of {s.sent}", paint.c("label")) if s.sent else none
+        value = none
+        if s.sent:
+            value = paint(f"{loss:.0%}", paint.c("bad" if loss >= 0.1 else "ok")) + paint(f" of {s.sent}", paint.c("label"))
         out.append(("loss", value))
     else:
         out.append(("public", s.public_ip or none))

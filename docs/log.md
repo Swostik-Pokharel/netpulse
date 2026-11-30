@@ -121,3 +121,29 @@ This is the input for the /eod Q&A.
   frozen dataclasses, env vars as config defaults.
 - Didn't understand:
 - Next: make it brew-friendly (tag v0.1.0, homebrew-tap formula, public repo).
+
+## 2026-11-30: release checks (CI + packaging) before Homebrew
+- Built: `scripts/check.sh` (unit tests → build sdist + wheel → check the sdist's contents → install the wheel into an empty venv
+  → run `netpulse -V`, `--help`, two `--simulate` runs and a real `-1`). A GitHub Actions workflow runs that same script on
+  Ubuntu (Python 3.9, 3.13) and macOS (3.13). pyproject metadata (authors, keywords, classifiers, URLs), CHANGELOG.md,
+  docs/release.md (the tag → release → tap steps), CI badge.
+- Decisions:
+  - CI calls the same script you run locally, so "works on my machine" and "works in CI" are the same test.
+  - The real `-1` check may say offline on CI machines (they often block ping), so only a Python traceback fails it.
+  - `--simulate` into a pipe/log now prints one plain frame per situation instead of animating (like live mode falls back to `--once`).
+  - No `License ::` classifier: with the SPDX `license = "MIT"` field, setuptools refuses to build if both are set.
+  - **Found a real bug:** `f"{paint.c("label")}"` (same quotes nested in an f-string) is only valid on Python 3.12+,
+    so netpulse wouldn't start on 3.9–3.11. Came in with themes; this Mac runs 3.14 so tests never saw it. Fixed; CI on 3.9 now guards it.
+- Concepts: continuous integration, build matrix, sdist vs wheel, isolated venv install test, smoke tests, PEP 701 (f-string grammar in 3.12),
+  SIGPIPE and `set -o pipefail`, end-of-life Python versions.
+- Didn't understand:
+  - CI round 1 failed on Linux, which was useful: GitHub's Ubuntu image dropped Python 3.9 (now installed via uv), and
+    `tar | grep -q` broke under `pipefail` with GNU tar (SIGPIPE: grep quits early, tar can't write). Now all 3 jobs pass.
+  - First real Linux run: found eth0, IP, DNS, internet correctly; router ping blocked on GitHub's cloud machines (expected).
+  - Cross-check pass (ruff lint + reading every file + edge-case runs) found:
+    - `-i 0.2` also shrank the check timeout to 0.2 s, so any reply over 200 ms counted as *lost* (false CONNECTION LOST
+      on a slow hotspot). Checks run in their own thread now, so the timeout is a fixed 1 s.
+    - The exit summary read the history without the lock while the checker thread could still be writing → rare crash on Ctrl-C.
+    - NO_COLOR="" (empty) turned colour off; the no-color.org rule is "non-empty only".
+    - CI job token limited to read-only; a 140-char line with confusing `a + b if x else c`; CLAUDE.md still said "braille dot graph".
+- Next: `feat/brew`: bump/tag v0.1.0, GitHub release, make repo public (ask first), `homebrew-tap` formula.
