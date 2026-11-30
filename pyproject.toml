@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "netpulse"
+dynamic = ["version"]
+description = "A prettier ping: is my wifi actually working? Live network status in your terminal."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.9"
+dependencies = []  # standard library only, on purpose
+classifiers = [
+    "Environment :: Console",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Topic :: System :: Networking :: Monitoring",
+]
+
+[project.scripts]
+netpulse = "netpulse.cli:main"
+
+[tool.setuptools]
+packages = ["netpulse"]
+
+[tool.setuptools.dynamic]
+version = { attr = "netpulse.__version__" }
